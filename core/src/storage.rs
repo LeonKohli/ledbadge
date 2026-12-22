@@ -1,0 +1,231 @@
+//! What the badge keeps in its program flash.
+//!
+//! | Address   | Size    | Content              |
+//! |-----------|---------|----------------------|
+//! | `0x00000` | 128 KiB | the running firmware |
+//! | `0x20000` | 128 KiB | staging area         |
+//! | `0x40000` | 160 KiB | film                 |
+//! | `0x68000` | 8 KiB   | name                 |
+//! | `0x6A000` | 4 KiB   | patterns             |
+//! | `0x6B000` | 4 KiB   | settings             |
+//! | `0x6C000` | 4 KiB   | Bluetooth keys       |
+//! | `0x6D000` | 12 KiB  | free                 |
+//!
+//! Every object but the firmware starts with a header of 8 bytes, `MAGIC` and
+//! its length.
+//!
+//! A new firmware is written to the staging area, checked there against its
+//! checksum and `FIRMWARE_MARK`, and then copied over the running one. The check
+//! finds a damaged file or one for another device, but it is no signature. If the
+//! power fails during the copy, only the chip's boot loader can install a
+//! firmware (`just rescue`).
+
+use crate::platform::Platform;
+
+pub const FLASH_SIZE: u32 = 0x70000;
+/// The smallest part of the flash that can be erased.
+pub const BLOCK: u32 = 4096;
+/// The most space that a firmware may take. `firmware/board/badge.ld` has the
+/// same limit.
+pub const FIRMWARE_MAX: u32 = 0x20000;
+pub const STAGING: u32 = 0x20000;
+
+const HEADER: u32 = 8;
+const MAGIC: u32 = 0x3043_3430;
+/// Follows the first instruction of the firmware, see
+/// `firmware/wch/startup_CH583.S`.
+const FIRMWARE_MARK: [u8; 4] = *b"LEDB";
+
+/// Something that is stored on the badge. The numbers are part of the protocol,
+/// which cannot reach the last two this way.
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+pub enum Object {
+    Firmware = 0,
+    /// See `name_pages.rs`.
+    Name = 1,
+    /// Formulas, one per line.
+    Patterns = 2,
+    /// See `film.rs`.
+    Film = 3,
+    Settings = 4,
+    /// Lets paired phones connect. They must never leave the badge.
+    BluetoothKeys = 5,
+}
+
+impl Object {
+    pub fn from_id(id: u8) -> Option<Self> {
+        [Self::Firmware, Self::Name, Self::Patterns, Self::Film]
+            .into_iter()
+            .find(|object| *object as u8 == id)
+    }
+
+    /// Start address and size, both whole blocks.
+    const fn region(self) -> (u32, u32) {
+        match self {
+            Self::Firmware => (STAGING, FIRMWARE_MAX),
+            Self::Film => (0x40000, 0x28000),
+            Self::Name => (0x68000, 0x2000),
+            Self::Patterns => (0x6a000, 0x1000),
+            Self::Settings => (0x6b000, 0x1000),
+            Self::BluetoothKeys => (0x6c000, 0x1000),
+        }
+    }
+
+    /// The firmware has no header, because it is copied to its place as it is.
+    const fn header(self) -> u32 {
+        if matches!(self, Self::Firmware) { 0 } else { HEADER }
+    }
+
+    /// What the object contains before anything is stored.
+    const fn built_in(self) -> &'static [u8] {
+        match self {
+            Self::Patterns => include_bytes!("patterns.txt").trim_ascii_end(),
+            _ => &[],
+        }
+    }
+
+    fn stored_len(self, platform: &dyn Platform) -> Option<u32> {
+        if self.header() == 0 {
+            return None;
+        }
+        let (start, size) = self.region();
+        let mut header = [0; HEADER as usize];
+        platform.flash_read(start, &mut header);
+        let [a, b, c, d, len @ ..] = header;
+        let len = u32::from_le_bytes(len);
+        (u32::from_le_bytes([a, b, c, d]) == MAGIC && len <= size - HEADER).then_some(len)
+    }
+
+    pub fn len(self, platform: &dyn Platform) -> u32 {
+        self.stored_len(platform).unwrap_or(self.built_in().len() as u32)
+    }
+
+    /// Fills the buffer from `offset`. Both have to lie within the length.
+    pub fn read(self, platform: &dyn Platform, offset: u32, buffer: &mut [u8]) {
+        if self.stored_len(platform).is_some() {
+            platform.flash_read(self.region().0 + self.header() + offset, buffer);
+        } else {
+            buffer.copy_from_slice(&self.built_in()[offset as usize..][..buffer.len()]);
+        }
+    }
+}
+
+/// An object on its way into the flash. `commit` writes the header last, so an
+/// interrupted upload leaves an empty object and never a damaged one.
+pub struct Upload {
+    object: Object,
+    total: u32,
+    written: u32,
+    erased_to: u32,
+}
+
+impl Upload {
+    pub fn begin(object: Object, total: u32) -> Option<Self> {
+        let (start, size) = object.region();
+        (total <= size - object.header()).then_some(Self { object, total, written: 0, erased_to: start })
+    }
+
+    /// Takes the pieces in order. All but the last have a multiple of 4 bytes.
+    pub fn write(&mut self, platform: &mut dyn Platform, offset: u32, data: &[u8]) -> bool {
+        if offset != self.written {
+            return false;
+        }
+        let end = offset + data.len() as u32;
+        if end > self.total || (!end.is_multiple_of(4) && end != self.total) {
+            return false;
+        }
+        let address = self.object.region().0 + self.object.header() + offset;
+        self.erase_to(platform, address + data.len() as u32);
+        platform.flash_write(address, data);
+        self.written = end;
+        true
+    }
+
+    /// Checks what the flash contains and makes the object valid.
+    pub fn commit(mut self, platform: &mut dyn Platform, crc: u32) -> bool {
+        let (start, _) = self.object.region();
+        if self.written != self.total || (self.object == Object::Firmware && !self.has_mark(platform)) {
+            return false;
+        }
+        self.erase_to(platform, start + self.object.header());
+        let mut sum = Crc::new();
+        let mut buffer = [0; 64];
+        let mut at = 0;
+        while at < self.total {
+            let piece = &mut buffer[..(self.total - at).min(64) as usize];
+            platform.flash_read(start + self.object.header() + at, piece);
+            sum.add(piece);
+            at += piece.len() as u32;
+        }
+        if sum.finish() != crc {
+            return false;
+        }
+        if self.object.header() > 0 {
+            let header = u64::from(self.total) << 32 | u64::from(MAGIC);
+            platform.flash_write(start, &header.to_le_bytes());
+        }
+        true
+    }
+
+    fn has_mark(&self, platform: &dyn Platform) -> bool {
+        const MARK_OFFSET: u32 = 4;
+        let mut mark = [0; FIRMWARE_MARK.len()];
+        platform.flash_read(STAGING + MARK_OFFSET, &mut mark);
+        self.total >= MARK_OFFSET + mark.len() as u32 && mark == FIRMWARE_MARK
+    }
+
+    pub fn object(&self) -> Object {
+        self.object
+    }
+
+    pub fn written(&self) -> u32 {
+        self.written
+    }
+
+    pub fn total(&self) -> u32 {
+        self.total
+    }
+
+    fn erase_to(&mut self, platform: &mut dyn Platform, end: u32) {
+        while self.erased_to < end {
+            platform.flash_erase(self.erased_to);
+            self.erased_to += BLOCK;
+        }
+    }
+}
+
+pub fn store(platform: &mut dyn Platform, object: Object, data: &[u8]) {
+    if let Some(mut upload) = Upload::begin(object, data.len() as u32) {
+        upload.write(platform, 0, data);
+        upload.commit(platform, crc32(data));
+    }
+}
+
+/// CRC-32 as in zip and Ethernet.
+pub fn crc32(data: &[u8]) -> u32 {
+    let mut crc = Crc::new();
+    crc.add(data);
+    crc.finish()
+}
+
+struct Crc(u32);
+
+impl Crc {
+    fn new() -> Self {
+        Self(!0)
+    }
+
+    fn add(&mut self, data: &[u8]) {
+        for &byte in data {
+            self.0 ^= u32::from(byte);
+            for _ in 0..8 {
+                self.0 = self.0 >> 1 ^ (0xedb8_8320 & (self.0 & 1).wrapping_neg());
+            }
+        }
+    }
+
+    fn finish(self) -> u32 {
+        !self.0
+    }
+}

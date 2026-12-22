@@ -1,0 +1,16 @@
+[package]
+name = "badge-ble"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+aes = "0.9"
+ccm = "0.6"
+cmac = "0.8"
+p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
+
+[lints]
+workspace = true

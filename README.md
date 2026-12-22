@@ -1,0 +1,100 @@
+# ledbadge
+
+Open firmware and a browser app for the 44×11 LED name badge.
+
+![A shaggy orange creature wears the LED badge as its eyes; they blink and spell "ledbadge", and the letters fly off as a flock](.github/assets/hero.webp)
+
+The badge shows your name in any font, with effects that transform the letters
+or run behind them. It plays GIFs and videos, draws animations from formulas such
+as `sin(x / 4 + t)`, and has a clock, eyes, snake and a Bluetooth scanner.
+
+You set it up in the [web app](https://ledbadge.vercel.app), over Bluetooth or
+USB. The preview there is the firmware itself, compiled to WebAssembly.
+
+![Six furry creatures wear badges: names turning to sand, ink and water, a tesseract, a donut, and rings from a formula](.github/assets/effects.webp)
+
+The firmware computed every frame in these pictures.
+
+## Supported hardware
+
+Only the badge with 44×11 LEDs, two buttons, **USB-C** and a WCH **CH582M** chip.
+Versions with Micro-USB or 48×12 LEDs look alike but are wired differently, and
+stay dark with this firmware.
+
+## Installation
+
+The first installation replaces the original firmware, which this project cannot
+restore.
+
+1. Download the `.bin` file of the
+   [latest release](https://github.com/LeonKohli/ledbadge/releases/latest) and
+   install [wchisp](https://github.com/ch32-rs/wchisp).
+2. Hold the side button while you connect the badge to the computer.
+3. Run `wchisp flash ledbadge-<version>.bin`.
+
+After that, the web app installs updates. If one is interrupted and the badge
+stays dark, repeat these steps.
+
+## Usage
+
+| Button | Press | Hold |
+| --- | --- | --- |
+| Top | next page of the name | menu |
+| Side | next effect | brightness |
+| Both | | off; the top button switches it on again |
+
+To pair a phone or computer, open **Phone** in the menu and connect in the web
+app. Your device and the badge then show the same six digits. Confirm them on
+your device, and with the side button on the badge. From then on, they connect
+without digits. The badge remembers the last four devices.
+
+The connection is encrypted with standard Bluetooth pairing (LE Secure
+Connections), and only paired devices can connect. In **Phone**, the side button
+switches Bluetooth off and on.
+
+Bluetooth needs Chrome or Edge. USB also works in Firefox.
+
+## Development
+
+[Nix](https://nixos.org/download/) provides all tools:
+
+```sh
+nix develop    # open a shell with Rust, the RISC-V compiler, Bun and just
+just check     # run all tests and linters
+just update    # build the firmware and install it over USB
+just web       # serve the web app on http://localhost:4040
+```
+
+| Folder | Content |
+| --- | --- |
+| [`core`](core) | everything the badge decides and draws, without hardware access |
+| [`ble`](ble) | a small Bluetooth Low Energy stack |
+| [`firmware`](firmware) | runs `core` and `ble` on the chip; the hardware layer is in C |
+| [`sim`](sim) | `core` as WebAssembly |
+| [`web`](web) | the browser app |
+| [`cli`](cli) | a command-line tool for USB |
+
+The app and the badge exchange the packets described in
+[`protocol.rs`](core/src/protocol.rs), whether over USB, Bluetooth or in the
+preview. To publish a release, push a tag that matches the version in
+`Cargo.toml`.
+
+## Acknowledgements
+
+This project began as a fork of FOSSASIA's
+[badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) and was
+then rewritten; the ASCII font, the linker script and the power-off sequence
+still come from there. The chip drivers come from
+[WCH](https://github.com/openwch/ch583) and include a flash library that exists
+only as a binary. [ch32fun](https://github.com/cnlohr/ch32fun) showed how to use
+the radio and the AES unit, and [p256-m](https://github.com/mpg/p256-m) computes
+the elliptic curve for pairing. [tixy.land](https://tixy.land) inspired the
+formulas and [RoboEyes](https://github.com/FluxGarage/RoboEyes) the eyes.
+
+It is a hobby project, made for the Chaos Communication Congress but not
+affiliated with the Chaos Computer Club or the maker of the badge.
+
+## License
+
+[Apache-2.0](LICENSE). [NOTICE](NOTICE) lists the parts from others and their
+licenses.

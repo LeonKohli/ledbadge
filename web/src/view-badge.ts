@@ -1,0 +1,109 @@
+import firmware from "../firmware.bin" with { type: "file" };
+import { openConnect } from "./connect.ts";
+import { connection, disconnect, install, onConnection } from "./device.ts";
+import { button, choice, h } from "./dom.ts";
+import { describeError, isNewer } from "./protocol.ts";
+import { change, state } from "./state.ts";
+
+const BRIGHTNESSES = ["Low", "Medium", "High", "Full"];
+
+const BUTTONS = [
+  ["Top, short", "Next page or next pattern"],
+  ["Top, long", "Open or close the menu"],
+  ["Side, short", "Open a menu entry, or change the backdrop of the name"],
+  ["Side, long", "Brightness"],
+  ["Both", "Switch off. The top button switches it on again."],
+] as const;
+
+/** The uploaded share of the firmware, 0 to 1, or how the upload ended. */
+let update: number | Error | "sent" | null = null;
+onConnection(() => {
+  if (update === "sent" && connection.kind === "connected") update = null;
+});
+
+/** `bundled` is the version of the firmware that comes with this app. */
+export function badgeView(bundled: string): HTMLElement {
+  const section = h("div", { className: "firmware" });
+  let shown = "";
+  const refresh = (): void => {
+    const version = connection.kind === "connected" ? connection.hello.version : "";
+    const next = [connection.kind, version, typeof update === "number" ? "uploading" : update].join();
+    const bar = section.querySelector("progress");
+    if (bar && typeof update === "number") bar.value = update;
+    // A button that is replaced between press and release gets no click, so
+    // progress alone replaces nothing.
+    if (next !== shown) section.replaceChildren(...firmwareSection(bundled, refresh));
+    shown = next;
+  };
+  refresh();
+  const stop = onConnection(() => (section.isConnected ? refresh() : stop()));
+  return h(
+    "section",
+    { className: "view" },
+    h("h2", {}, "Brightness"),
+    choice("Brightness", BRIGHTNESSES, state.brightness, (brightness) => change({ brightness })),
+    section,
+    h("h2", {}, "Buttons on the badge"),
+    h("dl", {}, ...BUTTONS.flatMap(([keys, meaning]) => [h("dt", {}, keys), h("dd", {}, meaning)])),
+    h(
+      "p",
+      { className: "note links" },
+      h("a", { href: "https://github.com/LeonKohli/ledbadge" }, "Source code"),
+      h("a", { href: "licenses.txt" }, "Licenses"),
+    ),
+  );
+}
+
+function firmwareSection(bundled: string, refresh: () => void): HTMLElement[] {
+  const title = h("h2", {}, "Firmware");
+  const actions = (action: HTMLElement): HTMLElement => h("div", { className: "actions" }, action);
+  if (update === "sent") {
+    return [title, h("p", {}, `The badge installs version ${bundled} and restarts.`)];
+  }
+  if (connection.kind !== "connected") {
+    return [
+      title,
+      h("p", {}, "Connect your badge to check for an update."),
+      actions(button("Connect", "", () => openConnect())),
+    ];
+  }
+  if (typeof update === "number") {
+    return [
+      title,
+      h("p", {}, `Uploading version ${bundled}. Keep this page open and stay close to the badge.`),
+      h("progress", { max: 1, value: update, ariaLabel: "Upload" }),
+    ];
+  }
+  const { version } = connection.hello;
+  const content = isNewer(bundled, version)
+    ? [
+        h(
+          "p",
+          {},
+          `The badge has version ${version}. The update takes about half a minute and keeps your content.`,
+        ),
+        actions(button(`Update to ${bundled}`, "primary", () => void uploadFirmware(refresh))),
+      ]
+    : [h("p", {}, `Version ${version} is up to date.`)];
+  if (update instanceof Error) {
+    const problem = `${describeError(update)}. The badge still runs version ${version}.`;
+    content.push(h("p", { className: "problem", role: "alert" }, problem));
+  }
+  return [title, ...content, actions(button("Disconnect", "quiet", disconnect))];
+}
+
+async function uploadFirmware(refresh: () => void): Promise<void> {
+  const report = (next: typeof update): void => {
+    update = next;
+    refresh();
+  };
+  report(0);
+  try {
+    const response = await fetch(firmware);
+    if (!response.ok) throw new Error("The firmware could not be loaded");
+    await install(new Uint8Array(await response.arrayBuffer()), report);
+    report("sent");
+  } catch (error) {
+    report(error instanceof Error ? error : new Error(String(error)));
+  }
+}

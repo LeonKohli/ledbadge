@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#1a2230" />
+    <meta name="description" content="Design your LED name badge and send it over Bluetooth or USB." />
+    <title>LED Badge</title>
+    <meta property="og:title" content="ledbadge" />
+    <meta property="og:description" content="Design your LED name badge and send it over Bluetooth or USB." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ledbadge.vercel.app/" />
+    <meta property="og:image" content="https://ledbadge.vercel.app/social-preview.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="A name badge that says “Hello, my name is ledbadge” in LEDs" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="./src/icon.svg" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div id="top">
+      <div class="bar">
+        <p id="status" role="status"></p>
+        <div id="connection"></div>
+      </div>
+      <div class="display">
+        <canvas id="panel" class="leds" width="44" height="11" role="img" aria-label="Preview of the display"></canvas>
+      </div>
+    </div>
+    <nav id="tabs" aria-label="Sections">
+      <a href="#name">Name</a>
+      <a href="#effects">Effects</a>
+      <a href="#film">Film</a>
+      <a href="#badge">Badge</a>
+    </nav>
+    <main id="view"><p id="loading" class="note">Loading</p></main>
+    <div id="toast" role="status"></div>
+    <dialog id="connect" aria-labelledby="connect-title"></dialog>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

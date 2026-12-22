@@ -1,0 +1,67 @@
+[workspace]
+resolver = "3"
+members = ["core", "ble", "sim", "cli", "firmware"]
+default-members = ["core", "ble", "cli"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/LeonKohli/ledbadge"
+publish = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+# Restarting is better than continuing with a wrapped value.
+overflow-checks = true
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+non_ascii_idents = "deny"
+let_underscore_drop = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+unit_bindings = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+allow_attributes_without_reason = "warn"
+cast_lossless = "warn"
+cast_ptr_alignment = "warn"
+clone_on_ref_ptr = "warn"
+cloned_instead_of_copied = "warn"
+dbg_macro = "warn"
+empty_enum_variants_with_brackets = "warn"
+expect_used = "deny"
+explicit_iter_loop = "warn"
+fn_params_excessive_bools = "warn"
+if_not_else = "warn"
+large_stack_frames = "warn"
+large_types_passed_by_value = "warn"
+manual_let_else = "warn"
+map_unwrap_or = "warn"
+match_same_arms = "warn"
+missing_safety_doc = "deny"
+multiple_unsafe_ops_per_block = "deny"
+needless_pass_by_value = "warn"
+panic = "deny"
+redundant_clone = "warn"
+redundant_closure_for_method_calls = "warn"
+ref_option = "warn"
+semicolon_if_nothing_returned = "warn"
+string_slice = "warn"
+struct_excessive_bools = "warn"
+suspicious_xor_used_as_pow = "warn"
+todo = "warn"
+trivially_copy_pass_by_ref = "warn"
+undocumented_unsafe_blocks = "deny"
+unnested_or_patterns = "warn"
+unreachable = "deny"
+unwrap_used = "deny"
+wildcard_imports = "warn"

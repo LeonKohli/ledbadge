@@ -1,0 +1,207 @@
+/** The dialog that connects a badge. */
+
+import { connect, disconnect, type Questions } from "./device.ts";
+import { button, byId, h } from "./dom.ts";
+import { Leds, still } from "./leds.ts";
+import { decodeName, encodeName, type Page, pictureOf } from "./name.ts";
+import { type BadgeClient, Button, describeError, MenuEntry, StoredObject } from "./protocol.ts";
+import { state } from "./state.ts";
+import { Bluetooth, Usb } from "./transports.ts";
+
+const dialog = byId("connect", HTMLDialogElement);
+const hasBluetooth = "bluetooth" in navigator;
+/** Chrome on Android has the serial API too, but does not list the badge on most phones. */
+const hasSerial = "serial" in navigator && !(hasBluetooth && /Android/.test(navigator.userAgent));
+
+class DialogClosedError extends Error {}
+
+/** Rejects the question that is open in the dialog, if there is one. */
+let rejectQuestion: (reason: Error) => void = () => {};
+
+dialog.addEventListener("close", () => {
+  rejectQuestion(new DialogClosedError());
+  dialog.replaceChildren();
+});
+
+function showStep(title: string, ...content: (Node | string)[]): void {
+  const heading = h("h2", { id: "connect-title" }, title);
+  const close = button("Close", "quiet", () => dialog.close());
+  dialog.replaceChildren(h("header", {}, heading, close), ...content);
+  if (!dialog.open) dialog.showModal();
+}
+
+/** Opens the dialog and says how to connect, or why this browser cannot. */
+export function openConnect(problem = ""): void {
+  if (!hasBluetooth && !hasSerial) {
+    showStep(
+      "This browser cannot connect to the badge",
+      h(
+        "p",
+        {},
+        "On a phone, use Chrome on Android. On a computer, use Chrome or Edge, or Firefox with a USB cable.",
+      ),
+      h("p", {}, "You can still design everything here. It stays saved in this browser."),
+    );
+    return;
+  }
+  const actions = h("div", { className: "actions" });
+  if (hasBluetooth) actions.append(button("Find badge", "primary", () => void search("bluetooth")));
+  if (hasSerial) {
+    actions.append(button("Connect with USB cable", hasBluetooth ? "" : "primary", () => void search("usb")));
+  }
+  showStep(
+    "Connect your badge",
+    h("p", { className: "problem", role: "alert" }, problem),
+    ...(hasBluetooth
+      ? [
+          pairingGuide(),
+          h(
+            "p",
+            { className: "note" },
+            "A badge that is paired with this device connects without these steps.",
+          ),
+        ]
+      : [h("p", {}, "Plug in the badge with a USB-C cable.")]),
+    actions,
+  );
+}
+
+/** Shows on a simulated badge which buttons to press, over and over until the dialog changes. */
+function pairingGuide(): HTMLElement {
+  const leds = new Leds();
+  const steps = [
+    "Hold the top button until the menu appears.",
+    "Press it briefly until “Phone” appears.",
+    "Press the side button to open it.",
+    "Tap “Find badge” here and choose “ledbadge”.",
+    "If both show the same six digits, confirm here and press the side button of the badge.",
+  ].map((text) => h("li", {}, text));
+  const wait = (millis: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, millis));
+  const mark = (current: number): void => {
+    steps.forEach((item, i) => {
+      item.ariaCurrent = i === current ? "step" : null;
+    });
+  };
+  leds.run(async (badge: BadgeClient) => {
+    await badge.store(StoredObject.Name, encodeName(state.pages.slice(0, 1)));
+    // Gives the caller time to put the canvas on the page.
+    await wait(100);
+    while (dialog.open && leds.canvas.isConnected) {
+      // An empty formula goes back to the name.
+      await badge.tryFormula("");
+      mark(0);
+      await wait(2200);
+      await badge.press(Button.TopLong);
+      mark(1);
+      await wait(1200);
+      for (let i = 0; i < MenuEntry.Phone; i++) {
+        await badge.press(Button.Top);
+        await wait(450);
+      }
+      mark(2);
+      await wait(1600);
+      await badge.press(Button.Side);
+      mark(3);
+      // The simulated phone comes after three seconds, see sim/src/lib.rs.
+      await wait(3200);
+      mark(4);
+      await wait(2800);
+      await badge.press(Button.Side);
+      await wait(1000);
+    }
+  });
+  return h(
+    "div",
+    { className: "guide" },
+    h("div", { className: "case" }, leds.canvas),
+    h("ol", {}, ...steps),
+  );
+}
+
+const questions: Questions = {
+  useNameFromBadge: (name) =>
+    ask((answer) => {
+      const option = (page: Page | undefined, label: string, usesBadge: boolean): HTMLElement => {
+        const tile = button("", "tile", () => answer(usesBadge));
+        tile.append(still(page ? pictureOf(page).levels : []), h("span", {}, label));
+        return tile;
+      };
+      showStep(
+        "Which name do you want to keep?",
+        h("p", {}, "The badge has a different name than this app. The one you do not choose is replaced."),
+        h(
+          "div",
+          { className: "tiles" },
+          option(decodeName(name)[0], "From the badge", true),
+          option(state.pages[0], "From this app", false),
+        ),
+      );
+    }),
+};
+
+/** Shows a question and waits for its answer. Closing the dialog rejects it. */
+function ask<T>(showQuestion: (answer: (value: T) => void) => void): Promise<T> {
+  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  rejectQuestion = reject;
+  showQuestion((value) => {
+    rejectQuestion = () => {};
+    showStep("Connecting", h("p", {}, "Waiting for the badge."));
+    resolve(value);
+  });
+  return promise;
+}
+
+/** The browser or the system asks for the digits by itself, and only for a new badge. */
+function showPairing(): void {
+  showStep(
+    "Connecting",
+    h("p", {}, "Stay close to the badge."),
+    h(
+      "p",
+      {},
+      "If this device shows six digits, compare them with the badge. When they are the same, confirm them here and press the side button of the badge.",
+    ),
+  );
+}
+
+async function search(by: "bluetooth" | "usb"): Promise<void> {
+  disconnect();
+  try {
+    const transport = await (by === "bluetooth" ? Bluetooth.choose(showPairing) : Usb.choose());
+    if (!transport) {
+      openConnect(
+        by === "bluetooth"
+          ? "No badge chosen. If the list was empty, check that Bluetooth is on and that the browser may look for nearby devices."
+          : "No badge chosen. If the list was empty, try another cable. Some cables only charge.",
+      );
+      return;
+    }
+    showStep("Connecting", h("p", {}, "Waiting for the badge."));
+    await connect(transport, questions);
+    dialog.close();
+  } catch (error) {
+    if (error instanceof DialogClosedError) return;
+    openConnect(
+      by === "bluetooth" && error instanceof DOMException
+        ? "The badge did not connect. Open “Phone” on it and try again. If that does not help, remove “ledbadge” in the Bluetooth settings of this device."
+        : `${describeError(error)}. Try again.`,
+    );
+  }
+}
+
+/** Connects by itself when a badge that the user chose before is on the USB cable. */
+export function watchUsb(): void {
+  if (!hasSerial) return;
+  const connectKnown = async (): Promise<void> => {
+    try {
+      const known = await Usb.known();
+      if (!known) return;
+      await connect(known, questions);
+      if (dialog.open) dialog.close();
+    } catch (error) {
+      if (!(error instanceof DialogClosedError)) openConnect(`${describeError(error)}. Try again.`);
+    }
+  };
+  navigator.serial.addEventListener("connect", () => void connectKnown());
+  void connectKnown();
+}

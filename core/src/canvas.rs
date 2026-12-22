@@ -1,0 +1,192 @@
+//! The picture on the display, and drawing on it.
+//!
+//! A level is what the eye sees, and the light of an LED is about its square.
+//! Everything that mixes or shares pixels calculates with light, or a dot halfway
+//! between two pixels would look darker than one on a pixel.
+//!
+//! `firmware/board/badge.ld` puts the functions that run for every pixel into the
+//! RAM. It finds them by name, so they must not be inlined.
+
+use crate::font;
+
+pub const WIDTH: usize = 44;
+pub const HEIGHT: usize = 11;
+/// The size of a packed picture, see `Canvas::packed_byte`.
+pub const FRAME_BYTES: usize = WIDTH * HEIGHT / 2;
+
+/// The level of each pixel, from 0 to 255, by column and row.
+pub type Levels = [[u8; HEIGHT]; WIDTH];
+
+pub const FULL: u8 = 255;
+
+pub struct Canvas {
+    pub columns: Levels,
+    /// What the scene drew last. Many patterns and effects build on it.
+    pub last: Levels,
+    /// The name, while a scene draws. The scene changes it or runs behind it.
+    pub name: Levels,
+    /// What the effects keep between two frames. It is here because it is too
+    /// big to be moved around on the stack.
+    pub effect_memory: [[i16; WIDTH * HEIGHT]; 2],
+}
+
+impl Canvas {
+    /// A constant, so that no copy is built on the stack first.
+    pub const EMPTY: Self = Self {
+        columns: [[0; HEIGHT]; WIDTH],
+        last: [[0; HEIGHT]; WIDTH],
+        name: [[0; HEIGHT]; WIDTH],
+        effect_memory: [[0; WIDTH * HEIGHT]; 2],
+    };
+
+    pub fn clear(&mut self) {
+        self.columns = [[0; HEIGHT]; WIDTH];
+    }
+
+    /// Ignores pixels outside the panel.
+    pub fn set(&mut self, x: i32, y: i32, level: u8) {
+        let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else { return };
+        if let Some(pixel) = self.columns.get_mut(x).and_then(|column| column.get_mut(y)) {
+            *pixel = level;
+        }
+    }
+
+    /// Adds light to a pixel. Ignores pixels outside the panel.
+    #[inline(never)]
+    pub fn add_light(&mut self, x: i32, y: i32, light: u32) {
+        let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else { return };
+        if let Some(pixel) = self.columns.get_mut(x).and_then(|column| column.get_mut(y))
+            && light > 0
+        {
+            *pixel = level_of(u32::from(*pixel) * u32::from(*pixel) + light);
+        }
+    }
+
+    /// Draws a dot and shares its light between the four pixels around it. The
+    /// position is in the fixed-point format of `math.rs`.
+    #[inline(never)]
+    pub fn splat(&mut self, x: i32, y: i32, light: u32) {
+        let (right, below) = ((x >> 8 & 0xff) as u32, (y >> 8 & 0xff) as u32);
+        let (x, y) = (x >> 16, y >> 16);
+        for (dx, across) in [(0, 256 - right), (1, right)] {
+            self.add_light(x + dx, y, scale_light(scale_light(light, across), 256 - below));
+            self.add_light(x + dx, y + 1, scale_light(scale_light(light, across), below));
+        }
+    }
+
+    pub fn fill(&mut self, x: i32, y: i32, width: i32, height: i32, level: u8) {
+        for x in x..x + width {
+            for y in y..y + height {
+                self.set(x, y, level);
+            }
+        }
+    }
+
+    /// Draws the name over the picture, and dims the picture to a twelfth of its
+    /// light: signs are easiest to read at a contrast from 8:1 to 12:1.
+    pub fn draw_name_in_front(&mut self) {
+        self.columns.iter_mut().flatten().for_each(|level| *level = (u16::from(*level) * 74 / 256) as u8);
+        self.overlay_name();
+    }
+
+    /// Draws the name over the picture, with a dark outline of one pixel.
+    #[inline(never)]
+    fn overlay_name(&mut self) {
+        let letters = &self.name;
+        let lit = |x: usize| {
+            let column = letters.get(x).unwrap_or(&[0; HEIGHT]);
+            column.iter().rev().fold(0u16, |bits, &level| bits << 1 | u16::from(level > 0))
+        };
+        let (mut before, mut here) = (0, lit(0));
+        for (x, (column, letters)) in self.columns.iter_mut().zip(letters).enumerate() {
+            let after = lit(x + 1);
+            let wide = before | here | after;
+            let covered = wide | wide << 1 | wide >> 1;
+            for (y, (level, &letter)) in column.iter_mut().zip(letters).enumerate() {
+                if covered >> y & 1 == 1 {
+                    *level = letter;
+                }
+            }
+            (before, here) = (here, after);
+        }
+    }
+
+    /// Draws `text` with its left edge at `x`. Returns where the next text would
+    /// start.
+    pub fn text(&mut self, text: &str, mut x: i32, y: i32, level: u8) -> i32 {
+        for c in text.chars() {
+            for &bits in font::columns(c) {
+                for row in 0..8 {
+                    if bits >> row & 1 == 1 {
+                        self.set(x, y + row, level);
+                    }
+                }
+                x += 1;
+            }
+            x += 1;
+        }
+        x
+    }
+
+    pub fn text_centered(&mut self, text: &str, y: i32, level: u8) {
+        let x = (WIDTH as i32 - font::width(text)) / 2;
+        self.text(text, x, y, level);
+    }
+
+    /// Replaces the picture by a packed one, see `packed_byte`.
+    pub fn unpack(&mut self, frame: &[u8; FRAME_BYTES]) {
+        unpack(frame, self.columns.as_flattened_mut());
+    }
+
+    /// A byte of the packed picture, which has 16 levels. Each byte holds two
+    /// pixels, column by column, the first in the lower nibble.
+    pub fn packed_byte(&self, index: usize) -> u8 {
+        let at = |i: usize| self.columns[i / HEIGHT][i % HEIGHT] >> 4;
+        at(index * 2) | at(index * 2 + 1) << 4
+    }
+}
+
+/// Turns nibbles into levels, the lower one of each byte first. 17 scales 15 to
+/// 255.
+#[inline(never)]
+pub fn unpack(packed: &[u8], levels: &mut [u8]) {
+    for (pair, byte) in levels.chunks_mut(2).zip(packed) {
+        for (level, shift) in pair.iter_mut().zip([0, 4]) {
+            *level = (byte >> shift & 15) * 17;
+        }
+    }
+}
+
+/// Returns `part` / 256 of the light.
+pub const fn scale_light(light: u32, part: u32) -> u32 {
+    (light * part) >> 8
+}
+
+/// The light of a picture at a position between its pixels, in the fixed-point
+/// format of `math.rs`. Squaring it at the end darkens what lies between a lit
+/// and a dark pixel, which would otherwise make letters look bold.
+#[inline(never)]
+pub fn sample_light(picture: &[[u8; HEIGHT]], x: i32, y: i32) -> u32 {
+    let at = |x: i32, y: i32| {
+        let level = picture.get(x as usize).and_then(|column| column.get(y as usize)).copied().unwrap_or(0);
+        u32::from(level) * u32::from(level)
+    };
+    let (right, below) = ((x >> 8 & 0xff) as u32, (y >> 8 & 0xff) as u32);
+    let (x, y) = (x >> 16, y >> 16);
+    let mix = |y| scale_light(at(x, y), 256 - right) + scale_light(at(x + 1, y), right);
+    let light = scale_light(mix(y), 256 - below) + scale_light(mix(y + 1), below);
+    (light * light) >> 16
+}
+
+/// The level that belongs to an amount of light: its square root.
+#[inline(never)]
+pub fn level_of(light: u32) -> u8 {
+    let mut level = 0;
+    for bit in (0..8).rev() {
+        let next = level | 1 << bit;
+        if next * next <= light {
+            level = next;
+        }
+    }
+    level as u8
+}

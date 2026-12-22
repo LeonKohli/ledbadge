@@ -1,0 +1,16 @@
+{
+  "name": "badge-web",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/w3c-web-serial": "^1.0.8",
+    "@types/web-bluetooth": "^0.0.22"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/roboto-slab": "^5.3.1"
+  }
+}

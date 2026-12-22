@@ -1,0 +1,240 @@
+//! Implements `Platform` with the C functions in `firmware/board/`.
+#![expect(unsafe_code, reason = "this module is the border to C")]
+
+use crate::radio;
+use badge_ble::{BONDS_LEN, Ble, KeyPair, KeyResult, KeyTask, Mode};
+use badge_core::{
+    Battery, Button, Levels, Link, Platform, RadioMode,
+    protocol::{PACKET, Stream},
+    storage::{self, FLASH_SIZE, Object},
+};
+
+mod c {
+    use badge_core::{Levels, protocol::PACKET};
+
+    // SAFETY: the declarations match board/board.h and p256-m/p256-m.h. The safe functions take only
+    // values and references, and the main loop may call them at any time.
+    unsafe extern "C" {
+        pub safe fn board_init();
+        pub safe fn board_poll();
+        pub safe fn board_feed_watchdog();
+        pub safe fn board_watchdog(enabled: bool);
+        pub safe fn board_millis() -> u32;
+        pub safe fn board_random() -> u32;
+        pub safe fn board_unique(unique: &mut [u8; 6]);
+        pub safe fn board_battery_mv() -> u16;
+        pub safe fn board_charging() -> bool;
+        pub safe fn board_button() -> i32;
+        pub safe fn board_power_off();
+        pub fn board_install(from: u32, len: u32);
+        pub fn board_flash_erase(address: u32);
+        pub fn board_flash_write(address: u32, data: *const u8, len: u32);
+        pub safe fn leds_show(levels: &Levels, max: u8);
+        pub safe fn clock_get(millis: &mut u64) -> bool;
+        pub safe fn clock_set(millis: u64);
+        pub safe fn usb_receive(data: &mut [u8; PACKET]) -> u8;
+        pub safe fn usb_sending() -> bool;
+        pub safe fn p256_gen_keypair(private: &mut [u8; 32], public: &mut [[u8; 32]; 2]) -> i32;
+        pub safe fn p256_ecdh_shared_secret(
+            secret: &mut [u8; 32],
+            private: &[u8; 32],
+            public: &[[u8; 32]; 2],
+        ) -> i32;
+        pub fn usb_send(data: *const u8, len: u8);
+    }
+}
+
+/// How long an installation waits until the last response is sent.
+const LAST_RESPONSE_MILLIS: u32 = 500;
+
+pub struct Board {
+    usb: Stream,
+}
+
+impl Board {
+    /// Starts the hardware. Must be called only once.
+    pub fn start() -> Self {
+        c::board_init();
+        let mut unique = [0; 6];
+        c::board_unique(&mut unique);
+        let board = Self { usb: Stream::new() };
+        let mut bonds = [0; BONDS_LEN];
+        let is_stored = Object::BluetoothKeys.len(&board) == BONDS_LEN as u32;
+        if is_stored {
+            Object::BluetoothKeys.read(&board, 0, &mut bonds);
+        }
+        radio::with(|ble, radio| ble.restore(radio, unique, is_stored.then_some(&bonds)));
+        board
+    }
+
+    /// Does the slow parts of pairing. Buttons and display wait meanwhile.
+    pub fn pair(&mut self) {
+        if let Some(task) = radio::with(|ble, _| ble.take_key_task()) {
+            c::board_watchdog(false);
+            let result = calculate(&task);
+            c::board_watchdog(true);
+            radio::with(|ble, radio| ble.finish_key_task(radio, result));
+        }
+        if let Some(bonds) = radio::with(|ble, _| ble.changed_bonds()) {
+            storage::store(self, Object::BluetoothKeys, &bonds);
+        }
+    }
+
+    /// Sleeps until the next interrupt and feeds the watchdog.
+    pub fn poll(&mut self) {
+        c::board_poll();
+    }
+
+    pub fn millis(&self) -> u32 {
+        c::board_millis()
+    }
+
+    pub fn show(&mut self, levels: &Levels, max: u8) {
+        c::leds_show(levels, max);
+    }
+
+    pub fn button(&mut self) -> Option<Button> {
+        Button::from_id(u8::try_from(c::board_button()).ok()?)
+    }
+
+    /// The next request. Requests over USB wait while the computer has not
+    /// fetched the last response, because there is room for only one.
+    pub fn receive(&mut self) -> Option<(Link, [u8; PACKET])> {
+        if !c::usb_sending() {
+            if let Some(packet) = self.usb.next_packet() {
+                return Some((Link::Usb, packet));
+            }
+            let mut piece = [0; PACKET];
+            let len = usize::from(c::usb_receive(&mut piece));
+            self.usb.add(self.millis(), piece.get(..len)?);
+            if let Some(packet) = self.usb.next_packet() {
+                return Some((Link::Usb, packet));
+            }
+        }
+        radio::with(|ble, _| ble.receive()).map(|packet| (Link::Bluetooth, packet))
+    }
+
+    pub fn send(&mut self, link: Link, data: &[u8]) {
+        match link {
+            // SAFETY: copies `len` bytes, at most one packet, before it returns.
+            Link::Usb => unsafe { c::usb_send(data.as_ptr(), data.len().min(PACKET) as u8) },
+            Link::Bluetooth => radio::with(|ble, _| ble.send(data)),
+        }
+    }
+
+    /// Whether a phone is connected now, if that has changed.
+    pub fn link_change(&mut self) -> Option<bool> {
+        radio::with(Ble::link_change)
+    }
+
+    /// The address and signal strength of a Bluetooth device nearby.
+    pub fn heard(&mut self) -> Option<([u8; 6], i8)> {
+        radio::with(|ble, _| ble.heard()).map(|advert| (advert.address, advert.rssi))
+    }
+}
+
+fn calculate(task: &KeyTask) -> KeyResult {
+    const SUCCESS: i32 = 0;
+    match task {
+        KeyTask::Generate => {
+            let mut pair = KeyPair { private: [0; 32], public: [[0; 32]; 2] };
+            match c::p256_gen_keypair(&mut pair.private, &mut pair.public) {
+                SUCCESS => KeyResult::Generated(pair),
+                _ => KeyResult::Failed,
+            }
+        }
+        KeyTask::Combine { private, phone_public } => {
+            let mut secret = [0; 32];
+            match c::p256_ecdh_shared_secret(&mut secret, private, phone_public) {
+                SUCCESS => KeyResult::Combined(secret),
+                _ => KeyResult::Failed,
+            }
+        }
+    }
+}
+
+impl Platform for Board {
+    fn version(&self) -> &str {
+        env!("CARGO_PKG_VERSION")
+    }
+
+    fn flash_read(&self, address: u32, buffer: &mut [u8]) {
+        assert!(address + buffer.len() as u32 <= FLASH_SIZE);
+        // Checking a whole firmware takes about as long as the watchdog waits.
+        c::board_feed_watchdog();
+        let from = core::ptr::with_exposed_provenance::<u8>(address as usize);
+        // SAFETY: the range lies inside the flash, which is mapped at 0. The core
+        // only reads objects, which all lie behind the running firmware, so
+        // `from` is not null.
+        unsafe { from.copy_to_nonoverlapping(buffer.as_mut_ptr(), buffer.len()) }
+    }
+
+    fn flash_erase(&mut self, address: u32) {
+        assert!(
+            (storage::FIRMWARE_MAX..FLASH_SIZE).contains(&address) && address.is_multiple_of(storage::BLOCK)
+        );
+        // SAFETY: this is a whole block behind the running firmware.
+        unsafe { c::board_flash_erase(address) }
+    }
+
+    fn flash_write(&mut self, address: u32, data: &[u8]) {
+        assert!(address >= storage::FIRMWARE_MAX && address + data.len() as u32 <= FLASH_SIZE);
+        // SAFETY: the range lies behind the running firmware, and `data` is only read.
+        unsafe { c::board_flash_write(address, data.as_ptr(), data.len() as u32) }
+    }
+
+    fn clock(&self) -> Option<u64> {
+        let mut millis = 0;
+        c::clock_get(&mut millis).then_some(millis)
+    }
+
+    fn set_clock(&mut self, millis: u64) {
+        c::clock_set(millis);
+    }
+
+    fn battery(&mut self) -> Battery {
+        Battery { millivolts: c::board_battery_mv(), charging: c::board_charging() }
+    }
+
+    fn random(&mut self) -> u32 {
+        c::board_random()
+    }
+
+    fn set_radio(&mut self, mode: RadioMode) {
+        let mode = match mode {
+            RadioMode::Off => Mode::Off,
+            RadioMode::Scan => Mode::Scan,
+            RadioMode::Paired => Mode::Paired,
+            RadioMode::Pairing => Mode::Pairing,
+        };
+        radio::with(|ble, radio| ble.set_mode(radio, mode));
+    }
+
+    fn pairing_code(&mut self) -> Option<u32> {
+        radio::with(|ble, _| ble.pairing_code())
+    }
+
+    fn confirm_pairing(&mut self, are_same: bool) {
+        radio::with(|ble, radio| ble.confirm_pairing(radio, are_same));
+    }
+
+    fn disconnect(&mut self) {
+        radio::with(Ble::disconnect);
+    }
+
+    fn power_off(&mut self) {
+        c::board_power_off();
+    }
+
+    fn install_firmware(&mut self, len: u32) {
+        let began_at = self.millis();
+        while (c::usb_sending() || !radio::with(|ble, _| ble.is_done()))
+            && self.millis().wrapping_sub(began_at) < LAST_RESPONSE_MILLIS
+        {
+            self.poll();
+        }
+        // SAFETY: `Uploads` in the core has checked the image that lies there, and
+        // nothing has written to it since.
+        unsafe { c::board_install(storage::STAGING, len) }
+    }
+}

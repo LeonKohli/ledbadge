@@ -1,0 +1,46 @@
+import wasm from "../badge.wasm" with { type: "file" };
+import { PIXELS } from "./panel.ts";
+import type { Transport } from "./protocol.ts";
+
+/** The functions of sim/src/lib.rs. */
+interface Exports {
+  memory: WebAssembly.Memory;
+  create(): number;
+  discard(id: number): void;
+  tick(id: number, now: number): number;
+  packet(id: number): number;
+  request(id: number): number;
+}
+
+// All badges share one instance, because browsers reserve gigabytes of address
+// space for the memory of each.
+const { instance } = await WebAssembly.instantiateStreaming(fetch(wasm));
+const core = instance.exports as unknown as Exports;
+const discarded = new FinalizationRegistry<number>((id) => core.discard(id));
+
+/** A badge in the browser: the firmware's core, compiled to WebAssembly. */
+export class Simulator implements Transport {
+  readonly window = 1;
+  onPacket: (packet: Uint8Array) => void = () => {};
+  onClose: () => void = () => {};
+  #id = core.create();
+
+  constructor() {
+    discarded.register(this, this.#id);
+  }
+
+  /** Draws the frame for `now` and returns its light. The array is valid until the next call to any badge. */
+  frame(now: number): Uint8Array {
+    const at = core.tick(this.#id, now);
+    return new Uint8Array(core.memory.buffer, at, PIXELS);
+  }
+
+  async send(packet: Uint8Array<ArrayBuffer>): Promise<void> {
+    const at = core.packet(this.#id);
+    new Uint8Array(core.memory.buffer, at, packet.length).set(packet);
+    const length = core.request(this.#id);
+    this.onPacket(new Uint8Array(core.memory.buffer, at, length).slice());
+  }
+
+  close(): void {}
+}

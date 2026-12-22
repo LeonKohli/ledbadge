@@ -1,0 +1,17 @@
+Fire: y>9?random(x+t*99)*1.4:(last(x-1,y+1)+last(x,y+1)*2+last(x+1,y+1))/4.6-random(i+t*77)*.15
+Rings: sin(t*2+hypot(x-22,y-5)/2)
+Plasma: (sin(x/4+t)+sin(y/2+t*1.3)+sin((x+y)/5-t))*.6-.1
+Rain: max(last(x,y)-.05,y==floor((t*(5+random(x)*9)+random(x)*50)%20))
+Spiral: sin(atan2(y-5,x-22)*3+hypot(x-22,y-5)/3-t*3)
+Comet: max(last(x,y)-.03,hypot(x-22-sin(t*1.3)*20,y-5-cos(t*2.1)*4)<1.3)
+Life: t%.2>=.02?last(x,y):random(floor(t*5)*99+floor(x/6)+floor(y/6)*8)>.98?random(i+t)>.5:near(x,y)==3||near(x,y)==2&&last(x,y)
+Stars: max(last(x,y)-.12,x==43-floor((t*(6+random(y)*30)+random(y)*90)%60))
+Levels: y>10-abs(sin(t*3+x*random(floor(x/2))))*10
+Diamond: (x+floor(t*6)^y)%9==0
+Ball: 1-hypot(x-22-sin(t)*18,y-5-cos(t*1.7)*4)/6
+Tunnel: sin(20/(1+hypot(x-22,(y-5)*2)/3)+t*4)*(hypot(x-22,y-5)/12)
+Burning: name(x,y)>.3?1:(last(x-1,y+1)+last(x,y+1)*2+last(x+1,y+1))/8-random(i+t*77)*.12
+Waving: name(x,y+sin(x/6-t*4)*1.6)*(.75+sin(x/6-t*4+1)*.25)
+Echo: max(name(x+sin(t*2)*3,y+cos(t*3)*1.5),last(x,y)*.8)
+Sparkle: name(x,y)*(.55+random(i+floor(t*9))*.45)+(random(i*7+floor(t*5))>.985)*.5
+Snow: name(x,y)>.3?1:y<1&&random(i+t*77)>.995?.4:t%.1>=.02?last(x,y):last(x,y)>.2?((y>9||last(x,y+1)>.2)&&random(i+t*9)>.012)*.4:abs(last(x,y-1)-.4)<.1?.4:0
