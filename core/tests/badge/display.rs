@@ -23,6 +23,22 @@ fn letters_rest_while_they_are_read() {
 }
 
 #[test]
+fn a_name_wider_than_the_panel_enters_and_is_shown_to_its_end() {
+    // The last of the three letters lies beyond the panel.
+    let mut columns = [DARK_COLUMN; 60];
+    for x in [0..8, 10..14, 50..60] {
+        columns[x].fill(LIT_COLUMN);
+    }
+    let lit_after = |entrance| {
+        let mut rig = Rig::new();
+        rig.store(Object::Name, &name(&columns, entrance, 1));
+        [100, 1000, 2900].map(|now| rig.lit(now) / HEIGHT)
+    };
+    assert_eq!(lit_after(0), [12, 12, 10]);
+    assert!(lit_after(1)[0] < 12, "the letters fall in one after the other");
+}
+
+#[test]
 fn a_film_runs_alone_and_behind_the_name() {
     let mut rig = Rig::new();
     // One column lights up, then the next one, then nothing changes.
