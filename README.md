@@ -91,8 +91,7 @@ the radio and the AES unit, and [p256-m](https://github.com/mpg/p256-m) computes
 the elliptic curve for pairing. [tixy.land](https://tixy.land) inspired the
 formulas and [RoboEyes](https://github.com/FluxGarage/RoboEyes) the eyes.
 
-It is a hobby project, made for the Chaos Communication Congress but not
-affiliated with the Chaos Computer Club or the maker of the badge.
+It is a hobby project and not affiliated with the maker of the badge.
 
 ## License
 
