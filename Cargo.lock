@@ -31,7 +31,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "badge-ble"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "aes",
  "ccm",
@@ -41,7 +41,7 @@ dependencies = [
 
 [[package]]
 name = "badge-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "badge-core",
  "serialport",
@@ -49,11 +49,11 @@ dependencies = [
 
 [[package]]
 name = "badge-core"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "badge-firmware"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "badge-ble",
  "badge-core",
@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "badge-sim"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "badge-core",
 ]
