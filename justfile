@@ -51,13 +51,6 @@ build-web: bundled install
     cat ../LICENSE ../NOTICE > dist/licenses.txt
     cp ../.github/assets/social-preview.png dist/
 
-# publish web/dist, which CI does for every release
-[working-directory('web')]
-deploy: check
-    bunx vercel@69.7.0 pull --yes --environment=production
-    bunx vercel@69.7.0 build --prod
-    bunx vercel@69.7.0 deploy --prebuilt --prod
-
 # copy the files that the web app bundles: the simulator and the firmware
 [private]
 bundled: build

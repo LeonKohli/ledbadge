@@ -73,10 +73,9 @@ jobs:
     environment: production
     permissions:
       contents: read
+      id-token: write
     env:
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
     defaults:
       run:
         working-directory: web
@@ -88,6 +87,11 @@ jobs:
         with:
           name: website
           path: web/dist
+      # Vercel trusts this job through its OIDC policy "ledbadge-release", so that
+      # no access token has to be stored.
+      - uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ vars.VERCEL_ORG_ID }}
       - run: npx --yes vercel@69.7.0 pull --yes --environment=production
       - run: npx --yes vercel@69.7.0 build --prod
       - run: npx --yes vercel@69.7.0 deploy --prebuilt --prod
