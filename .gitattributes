@@ -1,2 +1,3 @@
 # Vendor files keep WCH's line endings and encoding.
 firmware/wch/** -text linguist-vendored
+firmware/p256-m/** linguist-vendored
