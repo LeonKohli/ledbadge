@@ -89,6 +89,11 @@ export class Leds {
     return this;
   }
 
+  /** See `Simulator.sense`. */
+  sense(x: number, y: number, isStroke: boolean): void {
+    this.#simulator.sense(x, y, isStroke);
+  }
+
   draw(now: number): void {
     if (this.override) {
       paint(this.canvas, this.override);
@@ -118,13 +123,7 @@ const visibility = new IntersectionObserver((entries) => {
 });
 
 function animate(now: number): void {
-  for (const leds of visible) {
-    if (leds.canvas.isConnected) leds.draw(now);
-    else {
-      visible.delete(leds);
-      visibility.unobserve(leds.canvas);
-    }
-  }
+  for (const leds of visible) leds.draw(now);
   requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);

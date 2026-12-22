@@ -14,8 +14,8 @@ import { mergePatterns, saveBaseline, settingsChanged } from "./baseline.ts";
 import { film, filmId, setFilm } from "./film.ts";
 import { decodeName } from "./name.ts";
 import { BadgeClient, type Button, type Hello, StoredObject, type Transport } from "./protocol.ts";
-import { FILM, isEffect } from "./scenes.ts";
-import { change, hasUserContent, onChange, showing } from "./state.ts";
+import { FILM, sceneOf } from "./scenes.ts";
+import { change, hasOwnName, hasUserContent, onChange, show, showing, state } from "./state.ts";
 import { desiredContent, isSame, type Known, type Progress, readStored, type Stored, Sync } from "./sync.ts";
 
 export type Connection =
@@ -64,7 +64,8 @@ function setConnection(next: Connection): void {
 
 onChange(() => active?.sync.push());
 
-export async function connect(transport: Transport, ask: Questions): Promise<void> {
+/** With `showsName`, the badge switches to the name, so that its owner sees that it worked. */
+export async function connect(transport: Transport, ask: Questions, showsName: boolean): Promise<void> {
   disconnect();
   const badge = new BadgeClient(transport);
   const isClosed = watchLink(badge, transport);
@@ -74,9 +75,10 @@ export async function connect(transport: Transport, ask: Questions): Promise<voi
     const stored = await readStored(badge);
     await mergeStored(stored, ask);
     if (isClosed()) throw new Error(CONNECTION_LOST);
+    if (showsName) show({ name: true });
     // The badge cannot tell what it shows. Assuming that it matches leaves the
     // display alone until the user chooses something.
-    startSession({ badge, transport, hello, known: { ...stored, showing } });
+    startSession({ badge, transport, hello, known: showsName ? stored : { ...stored, showing } });
   } catch (error) {
     badge.close();
     throw error;
@@ -89,9 +91,13 @@ async function mergeStored(stored: Stored, ask: Questions): Promise<void> {
   const patterns = hasUserContent ? mergePatterns(lines) : lines;
   const hasName = (stored.name[0] ?? 0) > 0;
   const hasSameName = isSame(stored.name, desiredContent().name);
-  const usesName = hasName && !hasSameName && (!hasUserContent || (await ask.useNameFromBadge(stored.name)));
-  if (!usesName && !(hasSameName && settingsChanged(stored))) {
-    change({ patterns });
+  const isNamed = hasOwnName();
+  const usesName = hasName && !hasSameName && (!isNamed || (await ask.useNameFromBadge(stored.name)));
+  const pages = usesName ? decodeName(stored.name) : state.pages;
+  // Someone who chose an effect or a film but no name yet keeps their choice.
+  const usesSettings = usesName ? isNamed || !hasUserContent : hasSameName && settingsChanged(stored);
+  if (!usesSettings) {
+    change({ pages, patterns });
     return;
   }
   // The app does not read the film from the badge. If it kept its own, the
@@ -100,12 +106,7 @@ async function mergeStored(stored: Stored, ask: Questions): Promise<void> {
     setFilm(null);
   }
   const { brightness, backdrop } = stored;
-  change({
-    ...(usesName ? { pages: decodeName(stored.name) } : {}),
-    patterns,
-    brightness,
-    backdrop: isEffect(backdrop) || backdrop === FILM ? backdrop : (lines[backdrop - 1] ?? null),
-  });
+  change({ pages, patterns, brightness, backdrop: sceneOf(backdrop, lines) });
 }
 
 function startSession(session: Session): void {

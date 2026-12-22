@@ -1,15 +1,18 @@
-/** Replaces the loading text if the app fails to start. It has to be the first import to catch errors in the others. */
+/** Runs before the rest of the app loads, so it has to be the first import. */
 
-const loading = document.getElementById("loading");
+import { button, byId, h } from "./dom.ts";
+import { load } from "./storage.ts";
+
+// Someone with a design of their own comes to work on it. The logo still leads to the front page.
+if (location.hash === "" && load("badge") !== null) location.replace("#name");
 
 function showFailure(): void {
-  // The first view replaces the loading text.
-  if (!loading?.isConnected) return;
-  const reload = document.createElement("button");
-  reload.type = "button";
-  reload.textContent = "Reload";
-  reload.addEventListener("click", () => location.reload());
-  loading.replaceChildren("The app could not start. Check your connection and reload the page. ", reload);
+  // main.ts removes the loading text as soon as everything has started.
+  if (!document.getElementById("loading")) return;
+  byId("toast", HTMLElement).replaceChildren(
+    h("span", {}, "The badges could not start. Check your connection and reload the page."),
+    button("Reload", "", () => location.reload()),
+  );
 }
 
 addEventListener("error", showFailure);

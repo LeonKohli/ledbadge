@@ -38,9 +38,11 @@ export function filmView(panel: Leds): HTMLElement {
     openButton.disabled = true;
     openButton.textContent = "Opening";
     try {
-      clip = await openClip(file);
+      const opened = await openClip(file);
+      if (!view.isConnected) return;
+      clip = opened;
       crop = { ...DEFAULT_CROP };
-      setBehindName(false);
+      if (state.backdrop === FILM) change({ backdrop: null });
       makeFilm();
       renderSettings();
       scrollTo({ top: 0, behavior: "smooth" });
@@ -76,18 +78,16 @@ export function filmView(panel: Leds): HTMLElement {
       );
     }
     settings.append(
-      row(
-        "Your name",
-        choice("Your name", ["Hidden", "In front"], Number(state.backdrop === FILM), (index) =>
-          setBehindName(index === 1),
-        ),
+      choice(
+        "Where the film runs",
+        ["Behind your name", "On its own"],
+        Number(state.backdrop !== FILM),
+        (index) => setBehindName(index === 0),
       ),
     );
-    if (!clip) {
-      settings.append(h("div", { className: "actions" }, button("Show last film", "", showFilm)));
-    }
   };
   renderSettings();
+  if (film) showFilm();
 
   const view = h(
     "section",
@@ -157,7 +157,7 @@ function cropControls(shown: Clip, changed: () => void): HTMLElement[] {
         changed();
       }),
     ),
-    h("p", { className: "note" }, "You can also move the picture on the display above."),
+    h("p", { className: "note" }, "You can also move the picture on the badge itself."),
   ];
 }
 

@@ -1,36 +1,30 @@
 import { button, choice, h, toast } from "./dom.ts";
 import { drawingEditor, stopDrawing } from "./drawing.ts";
-import { film } from "./film.ts";
-import { Leds, still } from "./leds.ts";
+import { type Leds, still } from "./leds.ts";
 import {
+  ANIMATIONS,
   DEFAULT_PAGE,
-  ENTRANCES,
   encodeName,
   FONTS,
   isFont,
+  isWide,
   MAX_PAGES,
-  MOTIONS,
   type Page,
   type Picture,
   pictureOf,
-  scrolls,
 } from "./name.ts";
 import { PIXELS, WIDTH } from "./panel.ts";
-import { describeError, StoredObject } from "./protocol.ts";
-import { effects, FILM, type Scene } from "./scenes.ts";
-import { change, changePage, notifyChange, patternTitle, show, state } from "./state.ts";
+import { describeError } from "./protocol.ts";
+import { change, changePage, notifyChange, state } from "./state.ts";
+import { type Option, showPage, tileList } from "./tiles.ts";
 
-const ASPECTS = ["Font", "Entrance", "Motion", "Backdrop"] as const;
-type Aspect = (typeof ASPECTS)[number];
 const SECONDS = [3, 5, 8, 15, 30];
 const NEW_PAGE_SECONDS = 5;
 /** The tiles follow the text after this pause in typing. */
 const TYPING_PAUSE_MILLIS = 250;
 
-// These stay when the user goes to another tab of the app and back.
+// This stays when the user goes to another tab of the app and back.
 let currentIndex = 0;
-let aspect: Aspect = "Entrance";
-
 /** Whether the user is drawing the picture of the current page. */
 let isDrawing = false;
 
@@ -51,149 +45,96 @@ function currentPage(): Page {
   return state.pages[currentIndex] ?? DEFAULT_PAGE;
 }
 
-/** A tile that shows the current page with one thing changed. */
-interface Option {
-  label: string;
-  isChosen: boolean;
-  changes: Partial<Page>;
-  backdrop?: Scene | null;
-  choose: () => void;
+/** The current page, with an example as long as it is empty. */
+function pageForTiles(): Page {
+  const page = currentPage();
+  return pictureOf(page).width > 0 ? page : { ...page, text: DEFAULT_PAGE.text, picture: null };
 }
 
-function options(page: Page): Option[] {
-  switch (aspect) {
-    case "Font":
-      return Object.keys(FONTS)
-        .filter(isFont)
-        .map((font) => ({
-          label: font,
-          isChosen: page.font === font,
-          changes: { font },
-          choose: () => changePage(currentIndex, { font }),
-        }));
-    case "Entrance":
-      return ENTRANCES.map((label, entrance) => ({
-        label,
-        isChosen: page.entrance === entrance,
-        // A short stay repeats the entrance often.
-        changes: { entrance, seconds: 1 },
-        choose: () => changePage(currentIndex, { entrance }),
-      }));
-    case "Motion":
-      return MOTIONS.map((label, motion) => ({
-        label,
-        isChosen: page.motion === motion,
-        changes: { motion, entrance: 0 },
-        choose: () => changePage(currentIndex, { motion }),
-      }));
-    case "Backdrop":
-      return [
-        { label: "None", scene: null },
-        ...effects.map(({ title, scene }) => ({ label: title, scene })),
-        ...(film ? [{ label: "Your film", scene: FILM }] : []),
-        ...state.patterns.map((line) => ({ label: patternTitle(line), scene: line })),
-      ].map(({ label, scene }) => ({
-        label,
-        isChosen: state.backdrop === scene,
-        changes: { entrance: 0 },
-        backdrop: scene,
-        choose: () => {
-          change({ backdrop: scene });
-          show({ name: true });
-        },
-      }));
-  }
+/** A tile shows the current page with one thing changed, and nothing behind it that would distract. */
+function option(label: string, isChosen: boolean, changes: Partial<Page>, preview: Partial<Page>): Option {
+  return {
+    label,
+    isChosen,
+    prepare: (badge) => showPage(badge, { ...pageForTiles(), ...changes, ...preview }, null),
+    choose: () => changePage(currentIndex, changes),
+  };
 }
 
-/** Makes a simulated badge show what `option` would look like. */
-function showOption(leds: Leds, option: Option): void {
-  leds.run(async (badge) => {
-    const page = { ...currentPage(), ...option.changes };
-    const { backdrop = null } = option;
-    const isPattern = typeof backdrop === "string";
-    if (backdrop === FILM && film) await badge.store(StoredObject.Film, film.bytes);
-    if (isPattern) await badge.store(StoredObject.Patterns, new TextEncoder().encode(backdrop));
-    // This badge has only the one pattern, whose number is 1.
-    await badge.setSettings(3, isPattern ? 1 : (backdrop ?? 0));
-    await badge.store(StoredObject.Name, encodeName([page]));
-  });
+function fontOptions(page: Page): Option[] {
+  return Object.keys(FONTS)
+    .filter(isFont)
+    .map((font) => option(font, page.font === font, { font }, { motion: 0, entrance: 0 }));
+}
+
+/** The part of the page that fits on the display. */
+function beginning(): Picture {
+  const { width, levels } = pictureOf(pageForTiles());
+  return { width: Math.min(width, WIDTH), levels: levels.slice(0, PIXELS) };
+}
+
+function animationOptions(page: Page): Option[] {
+  // Pages from a badge can have both an entrance and a motion. The motion is what one sees most of the time.
+  const isChosen = (motion: number, entrance: number): boolean =>
+    page.motion === motion && (motion > 0 || page.entrance === entrance);
+  return ANIMATIONS.map(({ title, motion, entrance }) =>
+    // A short stay repeats the entrance often. All of a long name would hide it among what they have in common.
+    option(title, isChosen(motion, entrance), { motion, entrance }, { seconds: 1, picture: beginning() }),
+  );
 }
 
 /** `panel` is the large display, on which the user can draw. */
 export function nameView(panel: Leds): HTMLElement {
   const view = h("section", { className: "view" });
-  /** In the order of `options`. */
-  let tiles: Leds[] = [];
+  let refreshTiles = (): void => {};
 
-  const refreshTiles = (): void => {
-    options(currentPage()).forEach((option, i) => {
-      const leds = tiles[i];
-      if (leds) showOption(leds, option);
-    });
-  };
-
-  const aspectSection = (): HTMLElement => {
+  const look = (): HTMLElement[] => {
     const page = currentPage();
-    const available = ASPECTS.filter((name) => name !== "Font" || !page.picture);
-    if (!available.includes(aspect)) aspect = "Entrance";
-    const grid = h("div", { className: "tiles" });
-    tiles = options(page).map((option) => {
-      const leds = new Leds();
-      showOption(leds, option);
-      const tile = button("", "tile", () => {
-        for (const other of grid.children) other.ariaPressed = String(other === tile);
-        option.choose();
-      });
-      tile.ariaPressed = String(option.isChosen);
-      tile.append(leds.canvas, h("span", {}, option.label));
-      grid.append(tile);
-      return leds;
-    });
-    const picker = choice("What to change", available, available.indexOf(aspect), (index) => {
-      aspect = available[index] ?? "Entrance";
-      render();
-      // Rendering replaced the button that had the focus.
-      view.querySelector<HTMLElement>('.aspect .choice [aria-pressed="true"]')?.focus();
-    });
-    let note = "";
-    if (aspect === "Entrance" && scrolls(page)) {
-      note = "This text scrolls because it is wider than the display. Entrances work with short text only.";
-    } else if (aspect === "Backdrop") {
-      note = "The backdrop runs together with your name, on every page.";
-    }
-    return h("div", { className: "aspect" }, picker, h("p", { className: "note" }, note), grid);
+    const fonts = page.picture ? null : tileList("Font", fontOptions(page));
+    const animations = tileList("Animation", animationOptions(page));
+    const note = h("p", { className: "note" });
+    const showNote = (): void => {
+      note.textContent = isWide(currentPage())
+        ? "This is wider than the display, so it moves until its end was shown."
+        : "";
+    };
+    showNote();
+    refreshTiles = () => {
+      fonts?.refresh(fontOptions(currentPage()));
+      animations.refresh(animationOptions(currentPage()));
+      showNote();
+    };
+    return [
+      ...(fonts ? [h("section", {}, h("h2", {}, "Font"), fonts.element)] : []),
+      h("section", {}, h("h2", {}, "Animation"), note, animations.element),
+    ];
   };
 
   const textEditor = (page: Page): HTMLElement => {
     const problem = h("p", { className: "problem", role: "alert" }, lengthProblem());
     const input = h("input", {
       className: "text",
-      value: page.text,
+      value: page.text === DEFAULT_PAGE.text ? "" : page.text,
       maxLength: 120,
       placeholder: DEFAULT_PAGE.text,
-      ariaLabel: "Text",
       autocomplete: "off",
       enterKeyHint: "done",
     });
     let typing: ReturnType<typeof setTimeout> | undefined;
-    let wasScrolling = scrolls(page);
     input.addEventListener("input", () => {
       changePage(currentIndex, { text: input.value });
       problem.textContent = lengthProblem();
       clearTimeout(typing);
       typing = setTimeout(() => {
         refreshTiles();
-        // The note about scrolling has to appear or disappear.
-        const isScrolling = scrolls(currentPage());
-        if (isScrolling !== wasScrolling) view.querySelector(".aspect")?.replaceWith(aspectSection());
-        wasScrolling = isScrolling;
         view.querySelector(".pages")?.replaceWith(pageList());
       }, TYPING_PAUSE_MILLIS);
     });
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") input.blur();
     });
-    return h("div", {}, input, problem);
+    const label = state.pages.length > 1 ? "Text of this page" : "Your name";
+    return h("div", { className: "field" }, h("label", {}, label, input), problem);
   };
 
   const pictureActions = (picture: Picture): HTMLElement => {
@@ -202,7 +143,7 @@ export function nameView(panel: Leds): HTMLElement {
     // is to draw on.
     if (picture.width <= WIDTH) {
       actions.append(
-        button("Edit picture", "", () => {
+        button("Edit drawing", "", () => {
           isDrawing = true;
           render();
         }),
@@ -228,13 +169,14 @@ export function nameView(panel: Leds): HTMLElement {
       () => {
         isDrawing = false;
         render();
+        view.querySelector("button")?.focus();
       },
     );
   };
 
   const add = (picture: Picture | null): void => {
-    const { font, entrance } = currentPage();
-    const page = { ...DEFAULT_PAGE, text: "", picture, font, entrance, seconds: NEW_PAGE_SECONDS };
+    const { font, motion, entrance } = currentPage();
+    const page = { ...DEFAULT_PAGE, text: "", picture, font, motion, entrance, seconds: NEW_PAGE_SECONDS };
     currentIndex = state.pages.length;
     isDrawing = picture !== null;
     change({ pages: [...state.pages, page] });
@@ -271,10 +213,9 @@ export function nameView(panel: Leds): HTMLElement {
       });
     }
     if (state.pages.length < MAX_PAGES) {
-      if (state.pages.length === 1) list.append(h("span", { className: "note" }, "Add a page:"));
       list.append(
-        button("+ Text", "quiet", () => add(null)),
-        button("+ Picture", "quiet", () => add({ width: WIDTH, levels: Array(PIXELS).fill(0) })),
+        button("Add page", "quiet", () => add(null)),
+        button("Add drawing", "quiet", () => add({ width: WIDTH, levels: Array(PIXELS).fill(0) })),
       );
     }
     return list;
@@ -303,7 +244,7 @@ export function nameView(panel: Leds): HTMLElement {
     view.replaceChildren(...(hasSeveral ? [pageList(), editor()] : [editor(), pageList()]));
     if (isDrawing) return;
     if (hasSeveral) view.append(timing());
-    view.append(aspectSection());
+    view.append(...look());
   };
   render();
   return view;

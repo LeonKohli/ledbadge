@@ -2,11 +2,12 @@
  * What the user made and what is shown. Views change it with `change` and
  * `show`, which save it and call the listeners. Two of them bring a badge to
  * the new state with a `Sync`: the simulated one of the large display
- * (main.ts), and the connected one (device.ts). Besides these, a view talks to
- * the connected badge only to draw live, steer Snake or update the firmware.
+ * (main.ts), and the connected one (device.ts). Besides these, views talk to
+ * the connected badge only to draw live, steer Snake, copy its display or update
+ * the firmware.
  */
 
-import { DEFAULT_PAGE, type Page, parsePage } from "./name.ts";
+import { DEFAULT_PAGE, type Page, parsePage, pictureOf } from "./name.ts";
 import { MAX_PATTERNS_BYTES } from "./protocol.ts";
 import { FILM, isEffect, type Scene } from "./scenes.ts";
 import { load, save } from "./storage.ts";
@@ -15,7 +16,7 @@ import { load, save } from "./storage.ts";
 export type Showing = { name: true } | { app: number } | { scene: number } | { pattern: string };
 
 /** What the user made. It is kept in the browser. */
-export interface State {
+interface State {
   pages: Page[];
   /** Lines like "Title: formula". */
   patterns: string[];
@@ -30,8 +31,15 @@ const MAX_PATTERNS = 99;
 
 export let state: State = { pages: [DEFAULT_PAGE], patterns: [], backdrop: null, brightness: 2 };
 export let showing: Showing = { name: true };
-/** Whether the user has content of their own. Without any, connecting takes over what is on the badge. */
+/** Whether the user has changed anything. If not, connecting takes over what is on the badge. */
 export let hasUserContent = false;
+
+/** Whether the user has written or drawn a name, so that the placeholder is gone. */
+export function hasOwnName(): boolean {
+  return state.pages.some(
+    (page) => (page.picture !== null || page.text !== DEFAULT_PAGE.text) && pictureOf(page).width > 0,
+  );
+}
 
 const listeners = new Set<() => void>();
 

@@ -15,6 +15,11 @@ export function button(label: string, className: string, onclick: () => void): H
   return h("button", { type: "button", className, onclick }, label);
 }
 
+/** Whether a click on a link opens it here, not in another tab or window. */
+export function isPlainClick(event: MouseEvent): boolean {
+  return !(event.ctrlKey || event.metaKey || event.shiftKey);
+}
+
 /** A row of buttons, one of which is chosen. */
 export function choice(
   label: string,

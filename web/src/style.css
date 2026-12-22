@@ -1,14 +1,8 @@
-/* Each font has two files: Latin, and Latin Extended with a unicode-range. */
+/* The fonts that only the badge needs are loaded in name.ts. */
 @font-face {
   font-family: Barlow;
   font-weight: 400;
   src: url("../node_modules/@fontsource/barlow/files/barlow-latin-400-normal.woff2");
-}
-@font-face {
-  font-family: Barlow;
-  font-weight: 400;
-  src: url("../node_modules/@fontsource/barlow/files/barlow-latin-ext-400-normal.woff2");
-  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0;
 }
 @font-face {
   font-family: Barlow;
@@ -17,152 +11,233 @@
 }
 @font-face {
   font-family: Barlow;
-  font-weight: 600;
-  src: url("../node_modules/@fontsource/barlow/files/barlow-latin-ext-600-normal.woff2");
-  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0;
-}
-@font-face {
-  font-family: Barlow;
   font-weight: 800;
   src: url("../node_modules/@fontsource/barlow/files/barlow-latin-800-normal.woff2");
 }
+
+/* Takes as much room as Barlow, so that nothing moves when that is ready. */
 @font-face {
-  font-family: Barlow;
-  font-weight: 800;
-  src: url("../node_modules/@fontsource/barlow/files/barlow-latin-ext-800-normal.woff2");
-  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0;
+  font-family: "Barlow Fallback";
+  font-weight: 100 500;
+  src: local("Arial"), local("Roboto");
+  size-adjust: 94.7%;
 }
 @font-face {
-  font-family: "Barlow Condensed";
-  font-weight: 700;
-  src: url("../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2");
-}
-@font-face {
-  font-family: "Barlow Condensed";
-  font-weight: 700;
-  src: url("../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-ext-700-normal.woff2");
-  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0;
-}
-@font-face {
-  font-family: "JetBrains Mono";
-  font-weight: 700;
-  src: url("../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2");
-}
-@font-face {
-  font-family: "JetBrains Mono";
-  font-weight: 700;
-  src: url("../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-ext-700-normal.woff2");
-  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0;
-}
-@font-face {
-  font-family: "Roboto Slab";
-  font-weight: 700;
-  src: url("../node_modules/@fontsource/roboto-slab/files/roboto-slab-latin-700-normal.woff2");
-}
-@font-face {
-  font-family: "Roboto Slab";
-  font-weight: 700;
-  src: url("../node_modules/@fontsource/roboto-slab/files/roboto-slab-latin-ext-700-normal.woff2");
-  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0;
+  font-family: "Barlow Fallback";
+  font-weight: 501 900;
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold"), local("Roboto-Bold");
+  size-adjust: 92.4%;
 }
 
-/* The page looks like the badge: a dark case, and what is chosen is lit. */
+/*
+ * The page is the blue field of the brand. Black is a badge, white is what the user chose or typed, and yellow is the next step.
+ *
+ * All distances come from one scale. What belongs together is at most half as far apart as what does not:
+ * label and field are s, paragraphs m, a heading and its group l, groups xl.
+ * Weight 800 is for headings, 600 for what can be used, and 400 for what is read.
+ */
 :root {
-  --case: #1a2230;
-  --raised: #28334a;
-  --edge: #5d6d8c;
-  --display: #05070a;
-  --ink: #eaf1fb;
-  --soft: #a9b8d0;
-  --lit: #e8f3ff;
-  --warning: #ffb866;
+  --field: #2b50ff;
+  --deep: #1d3ad0;
+  --deeper: #1428a0;
+  --feet: #ffd000;
+  --case: #101012;
+  --ink: #fff;
+  --soft: #e6ebff;
+  --xs: 0.25rem;
+  --s: 0.5rem;
+  --m: 1rem;
+  --l: 1.5rem;
+  --xl: 3rem;
+  --section: clamp(4.5rem, 9vw, 8rem);
+  --corner: 0.35rem;
+  /* The height of the header in the editor. */
+  --bar: 4rem;
+  --side: max(clamp(1rem, 4vw, 3rem), (100vw - 82rem) / 2);
   color-scheme: dark;
-  font:
-    1.0625rem / 1.45 Barlow,
-    sans-serif;
+  accent-color: #fff;
   color: var(--ink);
-  background: var(--case);
+  background: var(--field);
 }
 
 * {
   box-sizing: border-box;
 }
 
+/* Not on the root, so that a rem stays 16 pixels and the distances fall on whole ones. */
 body {
-  margin: 0 auto;
-  max-width: 60rem;
-  padding: 0 1rem calc(5rem + env(safe-area-inset-bottom));
+  font:
+    1.125rem / 1.5 Barlow,
+    "Barlow Fallback",
+    sans-serif;
+}
+
+body,
+h1,
+h2,
+h3,
+p,
+ol,
+ul,
+dl,
+dd,
+pre {
+  margin: 0;
+  padding: 0;
+}
+
+h1,
+h2 {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2.5rem, min(1.5rem + 5vw, 10svh), 6.25rem);
 }
 
 h2 {
-  margin: 0;
-  font-size: 1.3rem;
+  font-size: 1.625rem;
+}
+
+h3 {
+  font-size: 1.375rem;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.3;
+}
+
+strong {
+  font-weight: 600;
 }
 
 p {
-  margin: 0;
-  max-width: 60ch;
+  max-width: 38rem;
+  text-wrap: pretty;
 }
 
 a {
   color: inherit;
+  text-underline-offset: 0.15em;
 }
 
-p:empty {
+svg {
+  display: block;
+}
+
+[hidden] {
   display: none;
 }
 
-#top {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  margin: 0 -1rem;
-  padding: 0.5rem 1rem 0.6rem;
-  background: var(--case);
+.unseen {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
 
-.bar {
+:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+/* Controls */
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+.button {
+  display: inline-block;
+  min-height: 2.75rem;
+  padding: var(--s) var(--m);
+  border: 0;
+  border-radius: var(--corner);
+  color: var(--ink);
+  background: var(--deep);
+  font-weight: 600;
+  line-height: 1.4;
+  align-content: center;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: scale 0.12s ease-out;
+}
+
+.primary {
+  color: var(--case);
+  background: var(--feet);
+}
+
+.quiet {
+  padding-inline: var(--s);
+  background: none;
+  text-decoration: underline;
+}
+
+/* Its text lines up with what is above it. */
+.quiet:first-child {
+  margin-left: calc(-1 * var(--s));
+}
+
+input,
+textarea {
+  width: 100%;
+  padding: var(--s) var(--m);
+  border: 0;
+  border-radius: var(--corner);
+  color: var(--case);
+  background: #fff;
+  color-scheme: light;
+}
+
+::placeholder {
+  color: #5b6070;
+  opacity: 1;
+}
+
+textarea {
+  font-family: ui-monospace, monospace;
+  resize: vertical;
+}
+
+.text {
+  font-size: 1.625rem;
+  font-weight: 600;
+}
+
+label {
+  display: grid;
+  gap: var(--s);
+  font-weight: 600;
+}
+
+.actions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 3rem;
-  margin-bottom: 0.6rem;
+  flex-wrap: wrap;
+  gap: var(--s);
 }
 
-#connection {
-  flex: none;
+.note {
   color: var(--soft);
 }
 
-#status::before {
-  content: "";
-  display: inline-block;
-  width: 0.6rem;
-  height: 0.6rem;
-  margin-right: 0.5rem;
-  border-radius: 50%;
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--edge);
+.problem {
+  padding: var(--s) var(--m);
+  border-radius: var(--corner);
+  background: var(--deeper);
+  font-weight: 600;
 }
 
-#status[data-kind="connected"]::before {
-  background: var(--lit);
-  box-shadow: 0 0 0.5rem var(--lit);
-}
-
-#status[data-kind="problem"]::before {
-  background: var(--warning);
-  box-shadow: none;
-}
-
-.display {
-  padding: 0.9rem;
-  border-radius: 0.9rem;
-  background: var(--display);
-}
+/* The creature and its badge */
 
 /* The mask turns each square pixel into a round LED. */
 .leds {
@@ -174,180 +249,404 @@ p:empty {
     calc(100% / 11);
 }
 
+.creature {
+  --top: 36.012%;
+  --left: 22.161%;
+  --width: 55.678%;
+  --height: 13%;
+  position: relative;
+  isolation: isolate;
+  transform-origin: 50% 92%;
+}
+
+.creature img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* The display lies over the dark LEDs of the picture, and the brighter of both shows. The numbers come from the camera of the renders. */
+.creature .leds {
+  position: absolute;
+  top: var(--top);
+  left: var(--left);
+  width: var(--width);
+  height: var(--height);
+  mix-blend-mode: lighten;
+}
+
+/* It lies over the badge, because some hairs do. See fur.ts. */
+.creature .fur {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .drawable {
   cursor: crosshair;
   touch-action: none;
 }
 
-/* In landscape a phone is too low to keep the display in view. */
-@media (height < 30rem) {
-  #top {
-    position: static;
+/* The buttons of the badge stick out of its case and go in when they are pressed. */
+.key {
+  position: absolute;
+  min-height: 0;
+  padding: 0;
+  background: linear-gradient(#565b66, #33363d);
+  transition: transform 0.07s ease-out;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The outline is not hidden by the fur. */
+.key:focus-visible {
+  z-index: 1;
+}
+
+.key::after {
+  position: absolute;
+  inset: -1.25rem;
+  content: "";
+}
+
+/* Its area for the finger would cover LEDs that one draws on. */
+.drawable ~ .key {
+  pointer-events: none;
+}
+
+#key-top {
+  top: 31.7%;
+  left: 26.4%;
+  width: 6.4%;
+  height: 1.9%;
+  border-radius: 0.2rem 0.2rem 0 0;
+  transform-origin: bottom;
+}
+
+#key-side {
+  top: 38.6%;
+  left: 79.8%;
+  width: 1.9%;
+  height: 6.4%;
+  border-radius: 0 0.2rem 0.2rem 0;
+  background: linear-gradient(90deg, #33363d, #4a4f59);
+  transform-origin: left;
+}
+
+#key-top[data-down] {
+  transform: scaleY(0.35);
+}
+
+#key-side[data-down] {
+  transform: scaleX(0.35);
+}
+
+#creature {
+  view-transition-name: creature;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .button,
+  .key {
+    transition: none;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
   }
 }
 
-#tabs {
-  position: fixed;
+/* Header */
+
+#top {
+  position: relative;
   z-index: 2;
-  inset: auto 0 0;
   display: flex;
-  padding-bottom: env(safe-area-inset-bottom);
-  border-top: 1px solid var(--raised);
-  background: var(--case);
+  align-items: center;
+  gap: var(--l);
+  min-height: 4.5rem;
+  padding: var(--s) var(--side);
 }
 
-#tabs a {
-  flex: 1;
-  padding: 1rem;
-  border-top: 3px solid transparent;
-  color: var(--soft);
+#logo {
+  flex: none;
+  margin-right: auto;
+}
+
+:where(#logo) svg {
+  width: 9.25rem;
+}
+
+#site {
+  display: flex;
+  align-items: center;
+  gap: var(--l);
+}
+
+:where(#site) a {
   font-weight: 600;
-  text-align: center;
   text-decoration: none;
 }
 
+#link {
+  display: flex;
+  align-items: center;
+  gap: var(--m);
+}
+
+#status {
+  font-weight: 600;
+}
+
+/* The front page */
+
+#stage {
+  display: grid;
+  padding: 0 var(--side);
+}
+
+#intro {
+  display: grid;
+  gap: var(--m);
+}
+
+#try {
+  display: grid;
+  gap: var(--m);
+  max-width: 34rem;
+}
+
+#editor,
+#tabs {
+  display: none;
+}
+
+:root:has(#tabs :target) #top {
+  min-height: var(--bar);
+}
+
+.view > section {
+  display: grid;
+  gap: var(--m);
+}
+
+.view > section + section {
+  margin-top: var(--l);
+}
+
+#about > section {
+  padding: var(--section) var(--side) 0;
+}
+
+#about > #features {
+  padding-inline: 0;
+}
+
+.split > div {
+  display: grid;
+  align-content: start;
+  gap: var(--m);
+}
+
+:where(#features) div:first-child:not(.creature) {
+  display: grid;
+  gap: var(--m);
+  padding: 0 var(--side) var(--xl);
+}
+
+:where(#features) ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  list-style: none;
+}
+
+:where(#features) li a {
+  display: block;
+  height: 100%;
+  padding: 0 var(--s) var(--m);
+  color: #000;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  text-decoration: none;
+  text-wrap: balance;
+  outline-offset: -6px;
+}
+
+:where(#features) .creature {
+  --top: 59.768%;
+  --left: 16.699%;
+  --width: 66.601%;
+  --height: 23.232%;
+  overflow: hidden;
+  margin: 0 calc(-1 * var(--s)) var(--m);
+}
+
+[data-demo="name"] {
+  background: #ff4a86;
+}
+
+[data-demo="shapes"] {
+  background: #2fd07a;
+}
+
+[data-demo="formula"] {
+  background: #8f7bff;
+}
+
+[data-demo="film"] {
+  background: #ffbe1f;
+}
+
+[data-demo="clock"] {
+  background: #3d7dff;
+}
+
+[data-demo="backdrop"] {
+  background: #ff6a13;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--xl);
+}
+
+:where(#install) ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--xl);
+  padding-left: 1.75rem;
+}
+
+:where(#install) li::marker {
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+
+:where(#install) li > * + * {
+  margin-top: var(--s);
+}
+
+:where(#install) li > button {
+  margin-top: var(--m);
+}
+
+.command {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--s);
+  max-width: 38rem;
+  margin-block: var(--m);
+  padding: var(--s);
+  border-radius: var(--corner);
+  background: var(--deeper);
+}
+
+.command pre {
+  align-self: center;
+  padding: var(--xs) var(--s);
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.command button {
+  flex: none;
+  min-width: 5.5rem;
+}
+
+:where(#source) ul {
+  display: grid;
+  align-content: start;
+  gap: var(--s);
+  list-style: none;
+}
+
+footer {
+  padding: var(--section) var(--side) var(--xl);
+  color: var(--soft);
+}
+
+/* The editor */
+
+:root:has(#tabs :target) {
+  & #intro,
+  & #site,
+  & #try,
+  & #about,
+  & footer {
+    display: none;
+  }
+
+  & #top {
+    position: sticky;
+    top: 0;
+    background: var(--field);
+  }
+
+  & #editor {
+    display: block;
+    min-width: 0;
+  }
+
+  & #tabs {
+    display: flex;
+  }
+}
+
 .view {
-  padding-top: 0.4rem;
+  display: grid;
+  gap: var(--l);
 }
 
-.view,
-.aspect,
 .settings,
-.drawing {
+.drawing,
+.timing,
+.field {
   display: grid;
-  gap: 1rem;
+  gap: var(--m);
 }
 
-.firmware,
-.timing {
-  display: grid;
-  gap: 0.75rem;
+.field {
+  gap: var(--s);
 }
 
-header {
+:where(.view, dialog) header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--s);
 }
 
 header h2 {
   margin-right: auto;
 }
 
-button,
-input,
-textarea {
-  font: inherit;
-  color: inherit;
-}
-
-button {
-  min-height: 2.75rem;
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--edge);
-  border-radius: 0.5rem;
-  background: var(--raised);
-  font-weight: 600;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-button.primary {
-  border-color: var(--lit);
-  color: var(--case);
-  background: var(--lit);
-}
-
-button.quiet {
-  padding-inline: 0.75rem;
-  border-color: transparent;
-  color: var(--soft);
-  background: none;
-}
-
-@media (hover: hover) {
-  button:hover {
-    border-color: var(--soft);
-  }
-
-  button.quiet:hover {
-    color: var(--ink);
-  }
-}
-
-:focus-visible {
-  outline: 3px solid var(--lit);
-  outline-offset: 2px;
-}
-
-input,
-textarea {
-  width: 100%;
-  padding: 0.65rem 0.8rem;
-  border: 1px solid var(--edge);
-  border-radius: 0.5rem;
-  background: var(--display);
-}
-
-textarea {
-  font-family: ui-monospace, monospace;
-  resize: vertical;
-}
-
-.text {
-  font-size: 1.4rem;
-}
-
-label {
-  display: grid;
-  gap: 0.3rem;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.note {
-  color: var(--soft);
-}
-
-.links {
-  display: flex;
-  gap: 1.25rem;
-  margin-top: 1rem;
-}
-
-.problem {
-  color: var(--warning);
-}
-
 .choice {
   display: flex;
   overflow: hidden;
-  border: 1px solid var(--edge);
-  border-radius: 0.5rem;
+  border-radius: var(--corner);
+  background: var(--deep);
 }
 
 .choice button {
   flex: 1 1 auto;
-  padding-inline: 0.4rem;
-  border: 0;
+  padding-inline: var(--s);
   border-radius: 0;
-  color: var(--soft);
   background: none;
 }
 
-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.choice [aria-pressed="true"] {
+.choice [aria-pressed="true"],
+.choice [aria-pressed="true"]:hover {
   color: var(--case);
-  background: var(--lit);
+  background: #fff;
 }
 
 .settings:empty {
@@ -356,69 +655,50 @@ button:disabled {
 
 .row {
   display: grid;
-  grid-template-columns: 5.5rem 1fr;
+  grid-template-columns: 6rem 1fr;
+  gap: var(--m);
   align-items: center;
-  max-width: 30rem;
+  max-width: 32rem;
+  font-weight: 600;
 }
 
 input[type="range"] {
   height: 2.75rem;
   padding: 0;
-  border: 0;
   background: none;
-  accent-color: var(--lit);
+  color-scheme: dark;
 }
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
-  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(9rem, 50% - 0.5rem), 1fr));
+  gap: var(--s);
 }
 
 .tile {
   display: grid;
-  gap: 0.35rem;
-  padding: 0.6rem 0.6rem 0.35rem;
-  border: 2px solid transparent;
-  color: var(--soft);
-  background: var(--display);
+  gap: var(--s);
+  padding: 0.75rem 0.75rem var(--s);
+  background: var(--case);
   text-align: start;
 }
 
-.tiles:not(dialog *) .leds {
-  opacity: 0.75;
-}
-
-.tile[aria-pressed="true"] {
-  border-color: var(--lit);
-  color: var(--ink);
-}
-
-.pages .quiet {
-  padding-inline: 0.5rem;
+.tile[aria-pressed="true"],
+.page[aria-pressed="true"] {
+  box-shadow: 0 0 0 4px #fff;
 }
 
 .pages {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--s);
 }
 
 .page {
-  width: 5.2rem;
-  min-height: 2.75rem;
-  padding: 0.4rem;
-  border: 2px solid transparent;
-  background: var(--display);
-}
-
-.page[aria-pressed="true"] {
-  border-color: var(--lit);
-}
-
-.timing {
-  color: var(--soft);
+  width: 4.5rem;
+  padding: var(--s);
+  background: var(--case);
 }
 
 .timing .quiet {
@@ -427,7 +707,7 @@ input[type="range"] {
 
 .snake {
   display: grid;
-  gap: 0.6rem;
+  gap: var(--s);
   grid-template-columns: 1fr 1fr;
 }
 
@@ -439,168 +719,412 @@ input[type="range"] {
 dl {
   display: grid;
   grid-template-columns: minmax(7rem, auto) 1fr;
-  gap: 0.4rem 1.25rem;
-  margin: 0;
+  gap: var(--s) var(--l);
+  align-items: baseline;
+  margin-top: var(--m);
 }
 
-dt {
+dt,
+th {
   font-weight: 600;
 }
 
-dd {
-  margin: 0;
-  color: var(--soft);
+table {
+  max-width: 38rem;
+  border-spacing: 0;
 }
 
-details dl {
-  margin-top: 0.75rem;
+th,
+td {
+  padding: var(--s) var(--m) var(--s) 0;
+  text-align: start;
+  vertical-align: baseline;
 }
 
 summary {
-  padding: 0.5rem 0;
+  padding: var(--s) 0;
   cursor: pointer;
 }
 
 progress {
   width: 100%;
   height: 0.75rem;
-  accent-color: var(--lit);
 }
+
+.case {
+  padding: var(--m);
+  border-radius: var(--corner);
+  background: var(--case);
+}
+
+/* Messages */
 
 #toast {
   position: fixed;
   z-index: 3;
-  right: 1rem;
+  right: var(--m);
   bottom: calc(5rem + env(safe-area-inset-bottom));
-  left: 1rem;
+  left: var(--m);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 30rem;
+  gap: var(--m);
+  max-width: 32rem;
+  min-height: 3.5rem;
   margin: 0 auto;
-  padding: 0.4rem 0.4rem 0.4rem 1rem;
-  border: 1px solid var(--edge);
-  border-radius: 0.5rem;
-  background: var(--raised);
+  padding: var(--s) var(--s) var(--s) var(--m);
+  border-radius: var(--corner);
+  color: var(--case);
+  background: #fff;
 }
 
 #toast:empty {
   display: none;
 }
 
+#toast .quiet {
+  color: inherit;
+}
+
 dialog {
-  width: min(100%, 30rem);
+  width: min(100%, 36rem);
   max-width: none;
   max-height: 92dvh;
   margin: auto auto 0;
-  padding: 1rem 1rem calc(1.25rem + env(safe-area-inset-bottom));
+  padding: var(--l) var(--l) calc(var(--l) + env(safe-area-inset-bottom));
   border: 0;
-  border-radius: 1rem 1rem 0 0;
+  border-radius: var(--corner) var(--corner) 0 0;
   color: inherit;
-  background: var(--raised);
+  background: var(--field);
 }
 
 dialog[open] {
   display: grid;
-  gap: 1rem;
+  gap: var(--m);
 }
 
 dialog::backdrop {
-  background: rgb(5 7 10 / 70%);
+  background: rgb(0 0 0 / 65%);
 }
 
-dialog button:not(.primary, .quiet, .tile) {
-  background: none;
-}
-
-dialog .actions button {
-  flex: 1 1 100%;
-  min-height: 3.25rem;
-}
-
-.case {
-  padding: 0.8rem;
-  border-radius: 0.5rem;
-  background: var(--display);
+dialog .actions {
+  display: grid;
 }
 
 .guide {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--m);
 }
 
 .guide ol {
   display: grid;
-  gap: 0.35rem;
-  margin: 0;
+  gap: var(--s);
   padding-left: 1.4rem;
+}
+
+.guide li:not([aria-current]) {
   color: var(--soft);
 }
 
 .guide [aria-current] {
-  color: var(--ink);
   font-weight: 600;
 }
 
-/* These override rules above, so they come last. */
+/* States and exceptions, which override the rules above */
 
-dialog header {
-  flex-wrap: nowrap;
-  align-items: start;
+p:empty {
+  display: none;
 }
 
-.firmware > h2,
-.view > h2:not(:first-child),
-.view > header:not(:first-child) {
-  margin-top: 1.25rem;
+#status[data-kind="done"]::before {
+  margin-right: var(--s);
+  content: "✓";
 }
 
-.tile[aria-pressed="true"] .leds,
-.tile:hover .leds {
-  opacity: 1;
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .choice button:focus-visible {
   outline-offset: -5px;
 }
 
-#tabs [aria-current] {
-  border-color: var(--lit);
-  color: var(--ink);
+button:not(.key, .choice button):active,
+.button:active {
+  scale: 0.97;
 }
 
-@media (width >= 48rem) {
-  body {
-    padding-bottom: 3rem;
+dialog header {
+  flex-wrap: nowrap;
+  align-items: start;
+}
+
+:where(#features) a:focus-visible {
+  outline-color: #000;
+}
+
+@media (hover: hover) {
+  button:not(.tile, .page, .key):hover,
+  .button:hover {
+    background: var(--deeper);
   }
 
-  #tabs {
-    position: static;
-    justify-content: center;
-    margin-bottom: 1.5rem;
-    border-top: 0;
-    border-bottom: 1px solid var(--raised);
+  .command button:hover {
+    background: var(--field);
+  }
+
+  .primary.primary:hover {
+    background: #ffe35c;
+  }
+
+  .key:hover {
+    filter: brightness(1.5);
+  }
+
+  :where(#site, #features) a:hover {
+    text-decoration: underline;
+  }
+
+  .tile:not([aria-pressed="true"]):hover,
+  .page:not([aria-pressed="true"]):hover {
+    background: #2c2c31;
+  }
+}
+
+.choice [aria-pressed="true"]:focus-visible {
+  outline-color: var(--case);
+}
+
+.tile:focus-visible,
+.page:focus-visible {
+  outline-offset: 5px;
+}
+
+#about h2 {
+  font-size: clamp(2.5rem, 1.5rem + 3.2vw, 4.5rem);
+}
+
+#tabs a {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Narrow screens: one column, and the editor shows only the face of the creature.
+   For `width < 48rem`, Bun writes a max-width that Chrome also applies at 48rem. */
+@media not (width >= 48rem) {
+  #intro {
+    padding: var(--m) 0;
+  }
+
+  #creature {
+    margin: 0 calc(-1 * var(--side));
+  }
+
+  #creature .creature {
+    width: min(92vw, 30rem, 40svh);
+    margin: 0 auto;
+  }
+
+  #try {
+    width: 100%;
+    max-width: none;
+  }
+
+  :root:has(#tabs :target) {
+    scroll-padding: calc(var(--bar) + 14rem) 0 6rem;
+
+    & #top {
+      padding-block: var(--s);
+    }
+
+    & #stage {
+      display: block;
+      padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+    }
+
+    & #creature {
+      --face: min(100vw, 38rem);
+      position: sticky;
+      z-index: 1;
+      top: var(--bar);
+      overflow: hidden;
+      height: calc(var(--face) * 0.42);
+      margin-bottom: var(--l);
+      background: var(--field);
+
+      & .creature {
+        width: calc(var(--face) * 1.55);
+        margin: calc(var(--face) * -0.48) 0 0 calc(50% - var(--face) * 0.775);
+      }
+    }
+
+    & #tabs {
+      position: fixed;
+      z-index: 2;
+      inset: auto 0 0;
+      padding-bottom: env(safe-area-inset-bottom);
+      background: var(--deeper);
+    }
   }
 
   #tabs a {
-    flex: none;
-    padding: 0.75rem 1.5rem;
-    border-top: 0;
-    border-bottom: 3px solid transparent;
+    flex: 1;
+    padding: 0.9rem var(--s);
+    border-top: 4px solid transparent;
+    text-align: center;
   }
 
-  .display {
-    max-width: 46rem;
+  #tabs [aria-current] {
+    border-color: #fff;
+  }
+
+  #tabs a:focus-visible {
+    outline-offset: -6px;
+  }
+}
+
+@media not (width >= 40rem) {
+  /* The buttons stay under the thumbs while the list scrolls. */
+  .snake {
+    position: sticky;
+    z-index: 1;
+    bottom: calc(4.25rem + env(safe-area-inset-bottom));
+  }
+
+  /* Leaves room for the connection. */
+  #logo svg {
+    width: 6.25rem;
+  }
+
+  #top {
+    gap: 0.75rem;
+  }
+
+  #site a:last-child {
+    display: none;
+  }
+}
+
+@media (width >= 48rem) {
+  :root {
+    --bar: 5rem;
+  }
+
+  #stage {
+    grid-template-columns: minmax(0, 1fr) min(45rem, 48vw);
+    column-gap: clamp(1.5rem, 4vw, 3rem);
+  }
+
+  /* The first screen belongs to the creature alone. */
+  :root:not(:has(#tabs :target)) #stage {
+    min-height: min(100svh - 4.5rem, 56rem);
+  }
+
+  #intro {
+    align-self: end;
+    gap: var(--l);
+    padding-bottom: var(--xl);
+  }
+
+  #try {
+    align-self: start;
+    padding-bottom: var(--xl);
+  }
+
+  #creature {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: center;
+  }
+
+  :where(#features) ul {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  #intro p {
+    font-size: 1.375rem;
+    line-height: 1.4;
+  }
+
+  .split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* All of the creature stays in view, however low the window is. */
+  #creature .creature {
+    width: min(100%, (100svh - var(--bar)) * 0.93);
     margin: 0 auto;
-    padding: 1.25rem;
+  }
+
+  /* The dots are too small to draw on unless the creature comes closer. */
+  #creature:has(.drawable) {
+    --face: min(40rem, 44vw);
+    overflow: hidden;
+    height: calc(var(--face) * 0.44);
+    margin-top: var(--l);
+    border-radius: var(--corner);
+
+    & .creature {
+      width: calc(var(--face) * 1.62);
+      margin: calc(var(--face) * -0.51) 0 0 calc(var(--face) * -0.31);
+    }
+  }
+
+  :root:has(#tabs :target) {
+    & #stage {
+      grid-template-columns: min(40rem, 42vw) minmax(0, 1fr);
+      padding-bottom: var(--xl);
+    }
+
+    & #creature {
+      position: sticky;
+      grid-area: 1 / 1;
+      top: var(--bar);
+      align-self: start;
+    }
+
+    & #editor {
+      grid-area: 1 / 2;
+      padding-top: var(--l);
+    }
+
+    & #logo {
+      margin-right: 0;
+    }
+  }
+
+  #tabs {
+    gap: var(--xs);
+    margin-right: auto;
+  }
+
+  #tabs a {
+    padding: var(--s) var(--m);
+    border-radius: var(--corner);
+  }
+
+  #tabs a:not([aria-current]):hover {
+    background: var(--deep);
+  }
+
+  #tabs [aria-current] {
+    color: var(--case);
+    background: #fff;
+  }
+
+  #toast {
+    bottom: var(--l);
   }
 
   dialog {
     margin: auto;
-    border-radius: 1rem;
+    border-radius: var(--corner);
   }
+}
 
-  #toast {
-    bottom: 1.5rem;
+/* The creature of the front page would otherwise be centred beside text that is higher than the window. */
+@media (width >= 48rem) and (not (height >= 30rem)) {
+  #creature {
+    align-self: start;
   }
 }

@@ -1,16 +1,20 @@
 import "./startup.ts";
 import { initBaseline } from "./baseline.ts";
 import { openConnect, watchUsb } from "./connect.ts";
+import { hop, wakeCreature } from "./creature.ts";
 import { connection, onConnection } from "./device.ts";
-import { button, byId, hideToast } from "./dom.ts";
+import { byId, hideToast, isPlainClick } from "./dom.ts";
 import { restoreFilm } from "./film.ts";
+import { growFur } from "./fur.ts";
+import { initHome, refreshHome, showingAtHome } from "./home.ts";
 import { Leds } from "./leds.ts";
 import { loadFonts } from "./name.ts";
-import { describeError } from "./protocol.ts";
-import { notifyChange, onChange, restore, state } from "./state.ts";
-import { desiredContent, readStored, Sync } from "./sync.ts";
+import { type Button, describeError } from "./protocol.ts";
+import { sceneOf } from "./scenes.ts";
+import { change, hasUserContent, notifyChange, onChange, restore, show, showing, state } from "./state.ts";
+import { type Content, desiredContent, type Known, readStored, Sync } from "./sync.ts";
 import { badgeView } from "./view-badge.ts";
-import { addSharedPattern, effectsView } from "./view-effects.ts";
+import { addSharedPattern, closePatternEditor, effectsView } from "./view-effects.ts";
 import { filmView } from "./view-film.ts";
 import { leaveNameView, nameView, pagesFromCurrent } from "./view-name.ts";
 
@@ -37,37 +41,98 @@ const views = {
 };
 type Tab = keyof typeof views;
 const isTab = (name: string): name is Tab => Object.hasOwn(views, name);
-let openTab: Tab = "name";
+/** The tab of the editor that a hash opens. Null stands for the front page. */
+const tabOf = (hash: string): Tab | null => {
+  const name = hash.slice(1);
+  return isTab(name) ? name : null;
+};
+let openTab = tabOf(location.hash);
 
-const preview = new Sync(
-  panel.badge,
-  factory,
-  () => {
-    const content = desiredContent(pagesFromCurrent());
-    return openTab === "name" ? { ...content, showing: { name: true } } : content;
-  },
-  0,
-  () => {},
-);
-onChange(() => preview.push());
+const contentForPreview = (): Content =>
+  openTab === null
+    ? { ...desiredContent(), showing: showingAtHome() }
+    : desiredContent(openTab === "name" ? pagesFromCurrent() : undefined);
+const known: Known = factory;
+const preview = new Sync(panel.badge, known, contentForPreview, 0, () => {});
 
-const main = byId("view", HTMLElement);
+/** Whether the buttons may have led the preview to another screen than the app chose. */
+let isAstray = false;
+let isFromButton = false;
+onChange(() => {
+  if (isAstray && !isFromButton) {
+    delete known.showing;
+    isAstray = false;
+  }
+  preview.push();
+});
+
+/** The buttons on the creature do what they do on a real badge. The app takes over the settings that they change. */
+async function pressButton(key: Button): Promise<void> {
+  await panel.badge.press(key);
+  isAstray = true;
+  const { brightness, backdrop } = await panel.badge.settings();
+  if (brightness === known.brightness && backdrop === known.backdrop) return;
+  Object.assign(known, { brightness, backdrop });
+  // Someone who only tries the buttons has made nothing worth keeping.
+  if (!hasUserContent) return;
+  isFromButton = true;
+  change({ brightness, backdrop: sceneOf(backdrop, state.patterns) });
+  isFromButton = false;
+  if (openTab === "effects" || openTab === "badge") openView();
+}
+wakeCreature(panel, (key) => void pressButton(key));
+const stage = document.querySelector<HTMLElement>("#creature .creature");
+// A finger scrolls and does not hover, so on phones the creature stays a picture.
+const canStroke = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
+if (stage && matchMedia(canStroke).matches) {
+  growFur(stage).catch((error: unknown) => console.info("The creature stays a picture.", error));
+}
+
+const view = byId("view", HTMLElement);
 const tabs = byId("tabs", HTMLElement).querySelectorAll("a");
+const homeTitle = document.title;
 
 function openView(): void {
-  const wanted = location.hash.slice(1);
-  openTab = isTab(wanted) ? wanted : "name";
+  openTab = tabOf(location.hash);
+  // Under Name, the badge shows the name, so that the preview and a connected badge agree.
+  if (openTab === "name" && !("name" in showing)) show({ name: true });
   leaveNameView(panel);
-  main.replaceChildren(views[openTab]());
+  view.replaceChildren(...(openTab ? [views[openTab]()] : []));
   for (const tab of tabs) tab.ariaCurrent = tab.hash === `#${openTab}` ? "page" : null;
+  document.title = openTab ? "Badge editor - ledbadge" : homeTitle;
   preview.push();
-  scrollTo(0, 0);
+  // On the front page, the hash can lead to a section.
+  if (openTab) scrollTo(0, 0);
+  else {
+    refreshHome();
+    closePatternEditor();
+  }
 }
+initHome(builtInPatterns, version);
+byId("loading", HTMLElement).remove();
 openView();
 window.addEventListener("hashchange", () => {
   // Its undo button belongs to the view that is closed now.
   hideToast();
   openView();
+});
+
+// The creature moves over when the front page changes to the editor and back.
+document.addEventListener("click", (event) => {
+  const link =
+    event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href^="#"]') : null;
+  if (!link || !isPlainClick(event) || !("startViewTransition" in document)) return;
+  if ((tabOf(link.hash) === null) === (openTab === null)) return;
+  event.preventDefault();
+  const transition = document.startViewTransition(async () => {
+    // After a double click, the first one has already opened it.
+    if (location.hash === link.hash) return;
+    const opened = new Promise((resolve) => addEventListener("hashchange", resolve, { once: true }));
+    location.hash = link.hash;
+    await opened;
+  });
+  // It rejects when another click cuts the movement short.
+  transition.ready.catch(() => {});
 });
 // Another browser tab saved something.
 window.addEventListener("storage", ({ key }) => {
@@ -79,35 +144,41 @@ window.addEventListener("storage", ({ key }) => {
 });
 
 const statusLine = byId("status", HTMLElement);
-const connectionPlace = byId("connection", HTMLElement);
+const connectButton = byId("connect-badge", HTMLButtonElement);
+connectButton.addEventListener("click", () => openConnect());
 let kindBefore = connection.kind;
 
+function describeConnection(): string {
+  switch (connection.kind) {
+    case "none":
+      return "";
+    case "lost":
+      return "Connection lost";
+    case "reconnecting":
+      return "Reconnecting";
+    case "connected": {
+      const { progress } = connection;
+      if (progress instanceof Error) return `${describeError(progress)}.`;
+      if (typeof progress === "number") return `Sending film, ${Math.floor(progress * 100)} %`;
+      return progress === "waiting" ? "Sending" : "Saved on your badge";
+    }
+  }
+}
+
 function showConnection(): void {
+  const { kind } = connection;
   // Connecting may have changed name and patterns. After a reconnect they are
   // the same, and opening the view again would interrupt the user.
-  if (connection.kind === "connected" && kindBefore !== "connected" && kindBefore !== "reconnecting") {
+  if (kind === "connected" && kindBefore !== "connected" && kindBefore !== "reconnecting") {
     openView();
+    hop();
   }
-  kindBefore = connection.kind;
-  connectionPlace.replaceChildren();
-  delete statusLine.dataset.kind;
-  if (connection.kind === "reconnecting") {
-    statusLine.textContent = "Connection lost, reconnecting";
-    return;
-  }
-  if (connection.kind !== "connected") {
-    const isLost = connection.kind === "lost";
-    statusLine.textContent = isLost ? "Connection lost" : "No badge connected";
-    connectionPlace.append(button(isLost ? "Reconnect" : "Connect", "primary", () => openConnect()));
-    return;
-  }
-  const { hello, progress } = connection;
-  statusLine.dataset.kind = progress instanceof Error ? "problem" : "connected";
-  if (progress instanceof Error) statusLine.textContent = `${describeError(progress)}.`;
-  else if (typeof progress === "number") {
-    statusLine.textContent = `Sending film, ${Math.floor(progress * 100)} %`;
-  } else statusLine.textContent = progress === "waiting" ? "Sending" : "Badge is up to date";
-  connectionPlace.textContent = `Battery ${hello.percent} %`;
+  kindBefore = kind;
+  const isDone = kind === "connected" && connection.progress === "done";
+  statusLine.dataset.kind = isDone ? "done" : kind;
+  statusLine.textContent = describeConnection();
+  connectButton.hidden = kind === "connected" || kind === "reconnecting";
+  connectButton.textContent = kind === "lost" ? "Reconnect" : "Connect badge";
 }
 onConnection(showConnection);
 showConnection();

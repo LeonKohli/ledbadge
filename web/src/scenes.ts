@@ -27,6 +27,11 @@ export const effects = [
 /** The line of a pattern, because its number changes with the list, or the number of an effect or the film. */
 export type Scene = string | number;
 
+/** The scene to a number on a badge with these patterns. */
+export function sceneOf(number: number, patterns: readonly string[]): Scene | null {
+  return isEffect(number) || number === FILM ? number : (patterns[number - 1] ?? null);
+}
+
 export function isEffect(scene: unknown): scene is number {
   return effects.some((effect) => effect.scene === scene);
 }
