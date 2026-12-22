@@ -93,6 +93,17 @@ impl Eyes {
         }
     }
 
+    /// Looks at something in front of the badge, at -1 to 1 from its middle, until
+    /// it has not moved for a while, and likes to be stroked. Only the simulator
+    /// can tell.
+    pub fn sensed(&mut self, now: u32, (x, y): (i32, i32), is_stroke: bool) {
+        self.look_goal = (x.clamp(-ONE, ONE) * 7, y.clamp(-ONE, ONE) * 2);
+        self.look_until = now.wrapping_add(1500);
+        if is_stroke {
+            self.feel(Mood::Happy, now.wrapping_add(1500));
+        }
+    }
+
     fn feel(&mut self, mood: Mood, until: u32) {
         self.mood = mood;
         self.mood_until = Some(until);
