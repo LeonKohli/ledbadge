@@ -1,5 +1,29 @@
 /** Turns text into the pictures that the badge stores, see core/src/name_pages.rs. */
 
+import barlowExt600 from "../node_modules/@fontsource/barlow/files/barlow-latin-ext-600-normal.woff2" with {
+  type: "file",
+};
+import barlowExt800 from "../node_modules/@fontsource/barlow/files/barlow-latin-ext-800-normal.woff2" with {
+  type: "file",
+};
+import condensed from "../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2" with {
+  type: "file",
+};
+import condensedExt from "../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-ext-700-normal.woff2" with {
+  type: "file",
+};
+import mono from "../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2" with {
+  type: "file",
+};
+import monoExt from "../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-ext-700-normal.woff2" with {
+  type: "file",
+};
+import slab from "../node_modules/@fontsource/roboto-slab/files/roboto-slab-latin-700-normal.woff2" with {
+  type: "file",
+};
+import slabExt from "../node_modules/@fontsource/roboto-slab/files/roboto-slab-latin-ext-700-normal.woff2" with {
+  type: "file",
+};
 import { HEIGHT, MAX_LEVEL, WIDTH } from "./panel.ts";
 import { MAX_NAME_BYTES } from "./protocol.ts";
 
@@ -11,11 +35,34 @@ const MAX_COLUMNS = 1000;
 export const MAX_PAGES = 8;
 
 const SCROLL = 1;
-/** In the order of `TextEffect` in core/src/name_pages.rs. */
-export const MOTIONS = ["None", "Scroll", "Shine", "Breathe"] as const;
-/** In the order of `Entrance` in core/src/motion.rs. */
-export const ENTRANCES = ["None", "Drop", "Spring", "Flip", "Slam", "Swarm", "Dissolve"] as const;
-/** The font files are declared in style.css. */
+/**
+ * How a page moves. The badge stores two numbers for it, `TextEffect` in
+ * core/src/name_pages.rs and `Entrance` in core/src/motion.rs.
+ */
+export const ANIMATIONS = [
+  { title: "Still", motion: 0, entrance: 0 },
+  { title: "Drop", motion: 0, entrance: 1 },
+  { title: "Spring", motion: 0, entrance: 2 },
+  { title: "Flip", motion: 0, entrance: 3 },
+  { title: "Slam", motion: 0, entrance: 4 },
+  { title: "Swarm", motion: 0, entrance: 5 },
+  { title: "Dissolve", motion: 0, entrance: 6 },
+  { title: "Scroll", motion: SCROLL, entrance: 0 },
+  { title: "Shine", motion: 2, entrance: 0 },
+  { title: "Breathe", motion: 3, entrance: 0 },
+] as const;
+/** The files for the first characters of Barlow are in style.css, because the page uses them too. */
+const FONT_FILES = [
+  ["Barlow", "600", barlowExt600],
+  ["Barlow", "800", barlowExt800],
+  ["Barlow Condensed", "700", condensed],
+  ["Barlow Condensed", "700", condensedExt],
+  ["JetBrains Mono", "700", mono],
+  ["JetBrains Mono", "700", monoExt],
+  ["Roboto Slab", "700", slab],
+  ["Roboto Slab", "700", slabExt],
+] as const;
+const LATIN_EXTENDED = "U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0";
 export const FONTS = {
   Bold: "800 100px Barlow, sans-serif",
   Condensed: "700 100px 'Barlow Condensed', sans-serif",
@@ -28,9 +75,9 @@ export interface Page {
   /** Replaces the text if it was drawn by hand or comes from a badge. */
   picture: Picture | null;
   font: keyof typeof FONTS;
-  /** Index into `MOTIONS`. */
+  /** See `ANIMATIONS`. */
   motion: number;
-  /** Index into `ENTRANCES`. */
+  /** See `ANIMATIONS`. */
   entrance: number;
   /** How long the page stays when there are several. */
   seconds: number;
@@ -100,8 +147,15 @@ function averageLight(data: Uint8ClampedArray, stride: number, left: number, top
 
 /** Loads all fonts, because drawing on a canvas does not wait for them. */
 export async function loadFonts(): Promise<void> {
-  // One character of each file: Latin and Latin Extended.
-  await Promise.all(Object.values(FONTS).map((font) => document.fonts.load(font, "Aäł")));
+  const loadFile = async ([family, weight, url]: (typeof FONT_FILES)[number]): Promise<void> => {
+    const isExtended = url.includes("latin-ext");
+    const font = new FontFace(family, `url(${url})`, {
+      weight,
+      ...(isExtended ? { unicodeRange: LATIN_EXTENDED } : {}),
+    });
+    document.fonts.add(await font.load());
+  };
+  await Promise.all([document.fonts.load(FONTS.Bold), ...FONT_FILES.map(loadFile)]);
 }
 
 /** Checks a page from the browser's storage. Null if it is damaged. */
@@ -130,9 +184,9 @@ export function pictureOf(page: Page): Picture {
   return page.picture ?? draw(page.text, FONTS[page.font], page.motion === SCROLL);
 }
 
-/** Whether the text runs across the panel, by choice or because it is too wide. */
-export function scrolls(page: Page): boolean {
-  return page.motion === SCROLL || pictureOf(page).width > WIDTH;
+/** Whether the badge has to move the page to show all of it. */
+export function isWide(page: Page): boolean {
+  return page.motion !== SCROLL && pictureOf(page).width > WIDTH;
 }
 
 /** Throws an error for the user if the pages are too long for the badge. */

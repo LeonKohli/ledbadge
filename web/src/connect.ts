@@ -1,9 +1,10 @@
 /** The dialog that connects a badge. */
 
-import { connect, disconnect, type Questions } from "./device.ts";
-import { button, byId, h } from "./dom.ts";
-import { Leds, still } from "./leds.ts";
+import { connect, connection, disconnect, onConnection, type Questions, screen } from "./device.ts";
+import { button, byId, h, toast } from "./dom.ts";
+import { Leds, still, toLight } from "./leds.ts";
 import { decodeName, encodeName, type Page, pictureOf } from "./name.ts";
+import { PIXELS } from "./panel.ts";
 import { type BadgeClient, Button, describeError, MenuEntry, StoredObject } from "./protocol.ts";
 import { state } from "./state.ts";
 import { Bluetooth, Usb } from "./transports.ts";
@@ -28,6 +29,8 @@ function showStep(title: string, ...content: (Node | string)[]): void {
   const close = button("Close", "quiet", () => dialog.close());
   dialog.replaceChildren(h("header", {}, heading, close), ...content);
   if (!dialog.open) dialog.showModal();
+  // The button that had the focus may be gone.
+  else (dialog.querySelector<HTMLElement>(".tile, .actions button") ?? close).focus();
 }
 
 /** Opens the dialog and says how to connect, or why this browser cannot. */
@@ -63,6 +66,13 @@ export function openConnect(problem = ""): void {
         ]
       : [h("p", {}, "Plug in the badge with a USB-C cable.")]),
     actions,
+    h(
+      "p",
+      { className: "note" },
+      "A new badge needs the ",
+      h("a", { href: "#install", onclick: () => dialog.close() }, "ledbadge firmware"),
+      " before it can connect.",
+    ),
   );
 }
 
@@ -128,12 +138,12 @@ const questions: Questions = {
       };
       showStep(
         "Which name do you want to keep?",
-        h("p", {}, "The badge has a different name than this app. The one you do not choose is replaced."),
+        h("p", {}, "Your badge has another name than this page. The one that you do not choose is replaced."),
         h(
           "div",
           { className: "tiles" },
           option(decodeName(name)[0], "From the badge", true),
-          option(state.pages[0], "From this app", false),
+          option(state.pages[0], "From this page", false),
         ),
       );
     }),
@@ -149,6 +159,56 @@ function ask<T>(showQuestion: (answer: (value: T) => void) => void): Promise<T> 
     resolve(value);
   });
   return promise;
+}
+
+/** Says that it worked, with proof: the picture is read from the display of the connected badge. */
+function showConnected(): void {
+  const leds = new Leds();
+  leds.override = new Uint8Array(PIXELS);
+  const title = h("h2", { id: "connect-title" });
+  const text = h("p", { role: "status" });
+  const refresh = (): void => {
+    if (connection.kind !== "connected") return;
+    const { progress, hello } = connection;
+    const isDone = progress === "done";
+    title.textContent = isDone ? "Your badge is connected" : "Sending to your badge";
+    text.textContent = isDone
+      ? `This is what it shows now. Whatever you change here appears on it by itself. Battery at ${hello.percent} %.`
+      : "This takes a few seconds.";
+  };
+  dialog.replaceChildren(
+    title,
+    h("div", { className: "case" }, leds.canvas),
+    text,
+    h(
+      "div",
+      { className: "actions" },
+      button("Continue in the editor", "primary", () => {
+        dialog.close();
+        if (location.hash !== "#name") location.hash = "name";
+      }),
+    ),
+  );
+  refresh();
+  const stop = onConnection(() => {
+    if (!title.isConnected) stop();
+    else if (connection.kind === "connected") refresh();
+    else dialog.close();
+  });
+  const mirrorBadge = async (): Promise<void> => {
+    while (leds.canvas.isConnected) {
+      const levels = await screen();
+      if (!levels) return;
+      leds.override = toLight(levels);
+    }
+  };
+  // The status line tells when the connection is lost.
+  mirrorBadge().catch(() => {});
+}
+
+function reportConnected(): void {
+  if (dialog.open) showConnected();
+  else toast("Your badge is connected. Changes appear on it by themselves.");
 }
 
 /** The browser or the system asks for the digits by itself, and only for a new badge. */
@@ -177,8 +237,8 @@ async function search(by: "bluetooth" | "usb"): Promise<void> {
       return;
     }
     showStep("Connecting", h("p", {}, "Waiting for the badge."));
-    await connect(transport, questions);
-    dialog.close();
+    await connect(transport, questions, true);
+    reportConnected();
   } catch (error) {
     if (error instanceof DialogClosedError) return;
     openConnect(
@@ -194,10 +254,11 @@ export function watchUsb(): void {
   if (!hasSerial) return;
   const connectKnown = async (): Promise<void> => {
     try {
-      const known = await Usb.known();
+      // Another tab or program may use the badge. Nobody asked for it here yet.
+      const known = await Usb.known().catch(() => null);
       if (!known) return;
-      await connect(known, questions);
-      if (dialog.open) dialog.close();
+      await connect(known, questions, false);
+      reportConnected();
     } catch (error) {
       if (!(error instanceof DialogClosedError)) openConnect(`${describeError(error)}. Try again.`);
     }

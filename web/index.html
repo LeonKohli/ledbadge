@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#1a2230" />
-    <meta name="description" content="Design your LED name badge and send it over Bluetooth or USB." />
-    <title>LED Badge</title>
+    <meta name="theme-color" content="#2b50ff" />
+    <meta name="description" content="Free, open firmware for the 44×11 LED name badge with USB-C. Design your name, effects and films in the browser and send them over Bluetooth or USB." />
+    <title>ledbadge: open firmware for the LED name badge</title>
     <meta property="og:title" content="ledbadge" />
-    <meta property="og:description" content="Design your LED name badge and send it over Bluetooth or USB." />
+    <meta property="og:description" content="Free, open firmware for the 44×11 LED name badge with USB-C. Try it in the browser, with or without a badge." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://ledbadge.vercel.app/" />
     <meta property="og:image" content="https://ledbadge.vercel.app/social-preview.png" />
@@ -18,23 +18,188 @@
     <link rel="icon" href="./src/icon.svg" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
-  <body>
-    <div id="top">
-      <div class="bar">
-        <p id="status" role="status"></p>
-        <div id="connection"></div>
+  <!-- While one of the links in #tabs is the target of the URL, style.css shows the editor instead of the front page. -->
+  <body id="home">
+    <header id="top">
+      <a id="logo" href="#home">
+        <span class="unseen">ledbadge front page</span>
+        <svg viewBox="0 0 44 10" shape-rendering="crispEdges" aria-hidden="true">
+          <path fill="currentColor" d="M0 0h2v1H0zM12 0h2v1H12zM15 0h2v1H15zM30 0h2v1H30zM0 1h2v1H0zM12 1h2v1H12zM15 1h2v1H15zM30 1h2v1H30zM0 2h2v1H0zM12 2h2v1H12zM15 2h2v1H15zM30 2h2v1H30zM0 3h2v1H0zM4 3h3v1H4zM10 3h4v1H10zM15 3h4v1H15zM22 3h3v1H22zM28 3h4v1H28zM34 3h4v1H34zM40 3h3v1H40zM0 4h2v1H0zM3 4h2v1H3zM6 4h2v1H6zM9 4h2v1H9zM12 4h2v1H12zM15 4h2v1H15zM18 4h2v1H18zM24 4h2v1H24zM27 4h2v1H27zM30 4h2v1H30zM33 4h2v1H33zM36 4h2v1H36zM39 4h2v1H39zM42 4h2v1H42zM0 5h2v1H0zM3 5h5v1H3zM9 5h2v1H9zM12 5h2v1H12zM15 5h2v1H15zM18 5h2v1H18zM22 5h4v1H22zM27 5h2v1H27zM30 5h2v1H30zM33 5h2v1H33zM36 5h2v1H36zM39 5h5v1H39zM0 6h2v1H0zM3 6h2v1H3zM9 6h2v1H9zM12 6h2v1H12zM15 6h2v1H15zM18 6h2v1H18zM21 6h2v1H21zM24 6h2v1H24zM27 6h2v1H27zM30 6h2v1H30zM33 6h2v1H33zM36 6h2v1H36zM39 6h2v1H39zM0 7h2v1H0zM3 7h2v1H3zM6 7h2v1H6zM9 7h2v1H9zM12 7h2v1H12zM15 7h2v1H15zM18 7h2v1H18zM21 7h2v1H21zM24 7h2v1H24zM27 7h2v1H27zM30 7h2v1H30zM34 7h4v1H34zM39 7h2v1H39zM42 7h2v1H42zM0 8h2v1H0zM4 8h3v1H4zM10 8h4v1H10zM15 8h4v1H15zM22 8h4v1H22zM28 8h4v1H28zM36 8h2v1H36zM40 8h3v1H40zM33 9h4v1H33z" />
+        </svg>
+      </a>
+      <nav id="tabs" aria-label="Editor">
+        <a id="name" href="#name">Name</a>
+        <a id="effects" href="#effects">Effects</a>
+        <a id="film" href="#film">Film</a>
+        <a id="badge" href="#badge">Badge</a>
+      </nav>
+      <nav id="site" aria-label="Site">
+        <a href="#install">Install</a>
+        <a href="https://github.com/LeonKohli/ledbadge">GitHub</a>
+      </nav>
+      <div id="link">
+        <p id="status" role="status" data-kind="none"></p>
+        <button id="connect-badge" type="button">Connect badge</button>
       </div>
-      <div class="display">
-        <canvas id="panel" class="leds" width="44" height="11" role="img" aria-label="Preview of the display"></canvas>
+    </header>
+
+    <main>
+      <div id="stage">
+        <div id="intro">
+          <h1>Open firmware for your LED name badge</h1>
+          <p>Type your name to see it on the creature. Its badge runs the real firmware, buttons included.</p>
+        </div>
+        <div id="creature">
+          <div class="creature">
+            <picture>
+              <source media="(width < 48rem)" srcset="./src/pictures/creature-small.avif" />
+              <img src="./src/pictures/creature.avif"
+              width="1100"
+              height="1177"
+              alt="A shaggy orange creature that wears the badge as its eyes"
+              fetchpriority="high"
+              draggable="false"
+            />
+            </picture>
+            <canvas id="panel" class="leds" width="44" height="11" role="img" aria-label="Preview of the badge"></canvas>
+            <button id="key-top" class="key" type="button" title="Press: next page. Hold: menu"><span class="unseen">Top button of the badge</span></button>
+            <button id="key-side" class="key" type="button" title="Press: next effect. Hold: brightness"><span class="unseen">Side button of the badge</span></button>
+          </div>
+        </div>
+        <div id="try">
+          <label id="first">
+            Your name
+            <input id="first-name" class="text" maxlength="120" placeholder="Ada" autocomplete="off" enterkeyhint="go" />
+          </label>
+          <a class="button primary" href="#name">Open editor</a>
+        </div>
+        <div id="editor">
+          <h1 class="unseen">Badge editor</h1>
+          <p id="loading" class="note">Loading</p>
+          <div id="view"></div>
+        </div>
       </div>
-    </div>
-    <nav id="tabs" aria-label="Sections">
-      <a href="#name">Name</a>
-      <a href="#effects">Effects</a>
-      <a href="#film">Film</a>
-      <a href="#badge">Badge</a>
-    </nav>
-    <main id="view"><p id="loading" class="note">Loading</p></main>
+
+      <div id="about">
+        <section id="features" aria-labelledby="features-title">
+          <div>
+            <h2 id="features-title">What it can show</h2>
+            <p>
+              Names, drawings, GIFs, videos and patterns made from formulas. These six run live. Choose one to try it
+              in the editor.
+            </p>
+          </div>
+          <ul>
+            <li>
+              <a href="#name" data-demo="name">
+                <div class="creature"><img src="./src/pictures/pink.avif" width="760" height="545" alt="" loading="lazy" /></div>
+                Your name flips in
+              </a>
+            </li>
+            <li>
+              <a href="#effects" data-demo="shapes">
+                <div class="creature"><img src="./src/pictures/green.avif" width="760" height="545" alt="" loading="lazy" /></div>
+                A tesseract turns
+              </a>
+            </li>
+            <li>
+              <a href="#effects" data-demo="formula">
+                <div class="creature"><img src="./src/pictures/violet.avif" width="760" height="545" alt="" loading="lazy" /></div>
+                A formula draws rings
+              </a>
+            </li>
+            <li>
+              <a href="#film" data-demo="film">
+                <div class="creature"><img src="./src/pictures/yellow.avif" width="760" height="545" alt="" loading="lazy" /></div>
+                A video plays
+              </a>
+            </li>
+            <li>
+              <a href="#effects" data-demo="clock">
+                <div class="creature"><img src="./src/pictures/blue.avif" width="760" height="545" alt="" loading="lazy" /></div>
+                A clock keeps time
+              </a>
+            </li>
+            <li>
+              <a href="#effects" data-demo="backdrop">
+                <div class="creature"><img src="./src/pictures/orange.avif" width="760" height="545" alt="" loading="lazy" /></div>
+                Your name turns to sand
+              </a>
+            </li>
+          </ul>
+        </section>
+
+        <section id="install" class="split" aria-labelledby="install-title">
+          <div>
+            <h2 id="install-title">Install it once by&nbsp;cable</h2>
+            <p>You need a computer for this. Later updates come from this page, over Bluetooth or USB.</p>
+            <p><strong>This replaces the original firmware for good.</strong> There is no way back to it.</p>
+          </div>
+          <ol>
+            <li>
+              <h3>Look at your badge</h3>
+              <p>
+                It needs USB-C and 11 rows of LEDs. Badges with Micro-USB or 12 rows are wired differently and would stay
+                dark. For those, there is
+                <a href="https://github.com/fossasia/badgemagic-firmware">Badge Magic by FOSSASIA</a>.
+              </p>
+            </li>
+            <li>
+              <h3>Get the firmware and a tool</h3>
+              <p>
+                <a id="download" href="https://github.com/LeonKohli/ledbadge/releases/latest">Download the firmware</a>
+                and install <a href="https://github.com/ch32-rs/wchisp#installing">wchisp</a>, the tool that writes it to
+                the badge.
+              </p>
+            </li>
+            <li>
+              <h3>Check the chip</h3>
+              <p>Hold the side button while you plug the badge into the computer. Then run this in a
+                terminal. It has to say CH582.</p>
+              <div class="command"><pre><code>wchisp info</code></pre></div>
+            </li>
+            <li>
+              <h3>Install</h3>
+              <p>Plug the badge in again with the side button held. Run this in the folder of the download. When
+                the badge lights up, it is done.</p>
+              <div class="command"><pre><code id="flash">wchisp flash ledbadge-&lt;version&gt;.bin</code></pre></div>
+              <p>If it stops halfway and the badge stays dark, do this step again.</p>
+            </li>
+            <li>
+              <h3>Connect</h3>
+              <p>Use Chrome or Edge for Bluetooth, on a computer or on Android. By USB, Firefox works too.</p>
+              <button id="connect-installed" type="button" class="primary">Connect badge</button>
+            </li>
+          </ol>
+        </section>
+
+        <section id="source" class="split" aria-labelledby="source-title">
+          <div>
+            <h2 id="source-title">Open source</h2>
+            <p>
+              The firmware is written in Rust and also runs in this page, so what you see here is what the badge does. Only
+              the flash library of the chip maker comes without source.
+            </p>
+            <p>Your designs stay in this browser and on your badge. There is no account and no tracking.</p>
+          </div>
+          <ul>
+            <li><a href="https://github.com/LeonKohli/ledbadge">Source code</a></li>
+            <li><a href="https://github.com/LeonKohli/ledbadge#development">Build it yourself</a></li>
+            <li><a href="https://github.com/LeonKohli/ledbadge/releases">Releases</a></li>
+            <li><a href="https://github.com/LeonKohli/ledbadge/issues">Report a problem</a></li>
+            <li><a href="licenses.txt">Licenses</a></li>
+          </ul>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      <p>
+        A hobby project, not affiliated with the maker of the badge. It began as a fork of
+        <a href="https://github.com/fossasia/badgemagic-firmware">FOSSASIA’s badgemagic-firmware</a>.
+      </p>
+    </footer>
+
     <div id="toast" role="status"></div>
     <dialog id="connect" aria-labelledby="connect-title"></dialog>
     <script type="module" src="./src/main.ts"></script>

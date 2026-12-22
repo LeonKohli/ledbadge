@@ -138,13 +138,19 @@ export class Bluetooth implements Transport {
     if (!device.gatt) throw new Error("This device does not accept connections");
     const openCount = (Bluetooth.#openCounts.get(device) ?? 0) + 1;
     Bluetooth.#openCounts.set(device, openCount);
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(uuid(1));
-    const requests = await service.getCharacteristic(uuid(2));
-    const answers = await service.getCharacteristic(uuid(3));
-    // The badge refuses this without encryption. The system then pairs with it.
-    await answers.startNotifications();
-    return new Bluetooth(device, requests, answers, openCount);
+    try {
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(uuid(1));
+      const requests = await service.getCharacteristic(uuid(2));
+      const answers = await service.getCharacteristic(uuid(3));
+      // The badge refuses this without encryption. The system then pairs with it.
+      await answers.startNotifications();
+      return new Bluetooth(device, requests, answers, openCount);
+    } catch (error) {
+      // A badge that stays connected cannot be found again.
+      device.gatt.disconnect();
+      throw error;
+    }
   }
 
   send(packet: Uint8Array<ArrayBuffer>): Promise<void> {

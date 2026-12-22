@@ -8,22 +8,23 @@ import { change, state } from "./state.ts";
 const BRIGHTNESSES = ["Low", "Medium", "High", "Full"];
 
 const BUTTONS = [
-  ["Top, short", "Next page or next pattern"],
-  ["Top, long", "Open or close the menu"],
-  ["Side, short", "Open a menu entry, or change the backdrop of the name"],
-  ["Side, long", "Brightness"],
-  ["Both", "Switch off. The top button switches it on again."],
+  ["Top", "Next page of your name", "Menu"],
+  ["Side", "Next effect behind your name", "Brightness"],
+  ["Both", "", "Off. The top button switches it on again."],
 ] as const;
+
+const INTERRUPTED =
+  "The update did not finish. Your badge keeps its version and its content. Connect it again to retry.";
 
 /** The uploaded share of the firmware, 0 to 1, or how the upload ended. */
 let update: number | Error | "sent" | null = null;
 onConnection(() => {
-  if (update === "sent" && connection.kind === "connected") update = null;
+  if (update === "sent" && (connection.kind === "connected" || connection.kind === "lost")) update = null;
 });
 
 /** `bundled` is the version of the firmware that comes with this app. */
 export function badgeView(bundled: string): HTMLElement {
-  const section = h("div", { className: "firmware" });
+  const section = h("section");
   let shown = "";
   const refresh = (): void => {
     const version = connection.kind === "connected" ? connection.hello.version : "";
@@ -40,22 +41,38 @@ export function badgeView(bundled: string): HTMLElement {
   return h(
     "section",
     { className: "view" },
-    h("h2", {}, "Brightness"),
-    choice("Brightness", BRIGHTNESSES, state.brightness, (brightness) => change({ brightness })),
-    section,
-    h("h2", {}, "Buttons on the badge"),
-    h("dl", {}, ...BUTTONS.flatMap(([keys, meaning]) => [h("dt", {}, keys), h("dd", {}, meaning)])),
     h(
-      "p",
-      { className: "note links" },
-      h("a", { href: "https://github.com/LeonKohli/ledbadge" }, "Source code"),
-      h("a", { href: "licenses.txt" }, "Licenses"),
+      "section",
+      {},
+      h("h2", {}, "Brightness"),
+      choice("Brightness", BRIGHTNESSES, state.brightness, (brightness) => change({ brightness })),
+    ),
+    section,
+    h(
+      "section",
+      {},
+      h("h2", {}, "Buttons"),
+      h("p", { className: "note" }, "They work on the creature’s badge as they do on yours. Try them."),
+      buttonHelp(),
     ),
   );
 }
 
+function buttonHelp(): HTMLElement {
+  const cell = (tag: "td" | "th", text: string): HTMLElement => h(tag, {}, text);
+  const rows = BUTTONS.map(([button, press, hold]) =>
+    h("tr", {}, h("th", { scope: "row" }, button), cell("td", press), cell("td", hold)),
+  );
+  return h(
+    "table",
+    {},
+    h("thead", {}, h("tr", {}, cell("td", ""), cell("th", "Press"), cell("th", "Hold"))),
+    h("tbody", {}, ...rows),
+  );
+}
+
 function firmwareSection(bundled: string, refresh: () => void): HTMLElement[] {
-  const title = h("h2", {}, "Firmware");
+  const title = h("h2", {}, "Connection");
   const actions = (action: HTMLElement): HTMLElement => h("div", { className: "actions" }, action);
   if (update === "sent") {
     return [title, h("p", {}, `The badge installs version ${bundled} and restarts.`)];
@@ -63,8 +80,10 @@ function firmwareSection(bundled: string, refresh: () => void): HTMLElement[] {
   if (connection.kind !== "connected") {
     return [
       title,
-      h("p", {}, "Connect your badge to check for an update."),
-      actions(button("Connect", "", () => openConnect())),
+      update instanceof Error
+        ? h("p", { className: "problem", role: "alert" }, INTERRUPTED)
+        : h("p", {}, "Connect your badge to check for an update."),
+      actions(button("Connect badge", "", () => openConnect())),
     ];
   }
   if (typeof update === "number") {
@@ -74,7 +93,7 @@ function firmwareSection(bundled: string, refresh: () => void): HTMLElement[] {
       h("progress", { max: 1, value: update, ariaLabel: "Upload" }),
     ];
   }
-  const { version } = connection.hello;
+  const { version, percent } = connection.hello;
   const content = isNewer(bundled, version)
     ? [
         h(
@@ -84,8 +103,8 @@ function firmwareSection(bundled: string, refresh: () => void): HTMLElement[] {
         ),
         actions(button(`Update to ${bundled}`, "primary", () => void uploadFirmware(refresh))),
       ]
-    : [h("p", {}, `Version ${version} is up to date.`)];
-  if (update instanceof Error) {
+    : [h("p", {}, `Battery at ${percent} %. Version ${version} is up to date.`)];
+  if (update instanceof Error && isNewer(bundled, version)) {
     const problem = `${describeError(update)}. The badge still runs version ${version}.`;
     content.push(h("p", { className: "problem", role: "alert" }, problem));
   }

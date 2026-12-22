@@ -99,7 +99,7 @@ export function drawingEditor(
   return h(
     "div",
     { className: "drawing" },
-    h("p", {}, "Draw on the display above."),
+    h("p", {}, "Draw on the badge."),
     choice(
       "Pen",
       PENS.map(({ label }) => label),

@@ -10,6 +10,7 @@ interface Exports {
   tick(id: number, now: number): number;
   packet(id: number): number;
   request(id: number): number;
+  sense(id: number, x: number, y: number, isStroke: boolean): void;
 }
 
 // All badges share one instance, because browsers reserve gigabytes of address
@@ -27,6 +28,8 @@ export class Simulator implements Transport {
 
   constructor() {
     discarded.register(this, this.#id);
+    // The badge keeps the time of day relative to the last frame.
+    core.tick(this.#id, performance.now());
   }
 
   /** Draws the frame for `now` and returns its light. The array is valid until the next call to any badge. */
@@ -40,6 +43,11 @@ export class Simulator implements Transport {
     new Uint8Array(core.memory.buffer, at, packet.length).set(packet);
     const length = core.request(this.#id);
     this.onPacket(new Uint8Array(core.memory.buffer, at, length).slice());
+  }
+
+  /** Tells the badge where the pointer is, -1 to 1 from its middle, and whether it strokes the fur. */
+  sense(x: number, y: number, isStroke: boolean): void {
+    core.sense(this.#id, x, y, isStroke);
   }
 
   close(): void {}

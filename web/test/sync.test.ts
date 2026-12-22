@@ -70,7 +70,7 @@ test("a pattern that was changed just before the connection ended does not come 
     });
 
   let isDone = synced();
-  await connect(simulator, questions);
+  await connect(simulator, questions, false);
   await isDone;
   // Settings are sent at once, patterns only after a pause. The connection ends
   // before that.
@@ -86,7 +86,7 @@ test("a pattern that was changed just before the connection ended does not come 
   await isDone;
   disconnect();
 
-  await connect(simulator, questions);
+  await connect(simulator, questions, false);
   disconnect();
   expect(state.patterns).toEqual(["New: x"]);
 });

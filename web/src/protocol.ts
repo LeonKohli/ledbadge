@@ -24,7 +24,7 @@ type Command = (typeof Command)[keyof typeof Command];
 
 export const Status = { Ok: 0, Unknown: 1, Invalid: 2 } as const;
 
-export const Button = { Top: 0, TopLong: 1, Side: 2 } as const;
+export const Button = { Top: 0, TopLong: 1, Side: 2, SideLong: 3, Both: 4 } as const;
 export type Button = (typeof Button)[keyof typeof Button];
 
 /** Positions in `MENU` in core/src/apps/mod.rs. */
