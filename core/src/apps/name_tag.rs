@@ -83,36 +83,51 @@ impl App for NameTag {
     }
 }
 
-/// A page that is too wide scrolls, whatever its effect.
-fn scrolls(page: &Page) -> bool {
-    page.effect == TextEffect::Scroll || page.width > WIDTH as i32
+/// The columns of a page that do not fit on the panel. The page moves by them
+/// while it rests, so it can be read to its end.
+fn overhang(page: &Page) -> u32 {
+    (page.width as u32).saturating_sub(WIDTH as u32)
 }
 
-fn left_edge(page: &Page, elapsed: u32) -> i32 {
-    if scrolls(page) {
-        let distance = page.width + WIDTH as i32;
-        WIDTH as i32 - (elapsed / SCROLL_MILLIS) as i32 % distance
-    } else {
-        (WIDTH as i32 - page.width) / 2
+/// How long a page is shown between its entrance and its exit.
+fn rest(page: &Page) -> u32 {
+    const PAUSE_MILLIS: u32 = 1200;
+    let shown = u32::from(page.seconds) * 1000;
+    match overhang(page) {
+        0 => shown,
+        columns => shown.max(columns * SCROLL_MILLIS + 2 * PAUSE_MILLIS),
     }
 }
 
+fn left_edge(page: &Page, elapsed: u32) -> i32 {
+    if page.effect == TextEffect::Scroll {
+        let distance = page.width + WIDTH as i32;
+        return WIDTH as i32 - (elapsed / SCROLL_MILLIS) as i32 % distance;
+    }
+    let overhang = overhang(page);
+    if overhang == 0 {
+        return (WIDTH as i32 - page.width) / 2;
+    }
+    let entrance = if page.entrance == Entrance::None { 0 } else { ENTER_MILLIS };
+    let pause = (rest(page) - overhang * SCROLL_MILLIS) / 2;
+    -((elapsed.saturating_sub(entrance + pause) / SCROLL_MILLIS).min(overhang) as i32)
+}
+
 fn duration(page: &Page) -> u32 {
-    let shown = u32::from(page.seconds) * 1000;
-    if scrolls(page) {
+    if page.effect == TextEffect::Scroll {
         let pass = (page.width as u32 + WIDTH as u32) * SCROLL_MILLIS;
-        shown.div_ceil(pass) * pass - 1
+        (u32::from(page.seconds) * 1000).div_ceil(pass) * pass - 1
     } else if page.entrance == Entrance::None {
-        shown
+        rest(page)
     } else {
-        ENTER_MILLIS + shown + LEAVE_MILLIS
+        ENTER_MILLIS + rest(page) + LEAVE_MILLIS
     }
 }
 
 /// How far a page has come between its entrance and its exit, or `None` if it
 /// has neither.
 fn phase(page: &Page, elapsed: u32) -> Option<Phase> {
-    if scrolls(page) || page.entrance == Entrance::None {
+    if page.effect == TextEffect::Scroll || page.entrance == Entrance::None {
         return None;
     }
     let leaves_at = duration(page) - LEAVE_MILLIS;
@@ -134,11 +149,11 @@ fn shade(effect: TextEffect, level: u8, x: usize, y: usize, elapsed: u32) -> u8 
         TextEffect::Shine => {
             let band = (elapsed / 25) as i32 % 100 - 10;
             let distance = (x as i32 + y as i32 / 2 - band).abs();
-            part((256 - distance * 25).max(170))
+            part((256 - distance * 14).max(110))
         }
         TextEffect::Breathe => {
             let angle = (elapsed % 3000) as i32 * (math::TAU / 3000);
-            part(180 + ((math::cos(angle) * 75) >> 16))
+            part(170 + ((math::cos(angle) * 86) >> 16))
         }
     }
 }
