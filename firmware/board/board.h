@@ -12,7 +12,7 @@
 /* Size of the USB endpoints, and of the largest request or response. */
 #define PACKET 64
 
-/* The same numbers as Button in core/src/badge.rs. */
+/* The same numbers as Button in core/src/platform.rs. */
 enum board_button {
 	BUTTON_NONE = -1,
 	BUTTON_TOP,

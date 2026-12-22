@@ -16,9 +16,9 @@
 //!
 //! A new firmware is written to the staging area, checked there against its
 //! checksum and `FIRMWARE_MARK`, and then copied over the running one. The check
-//! finds a damaged file or one for another device, but it is no signature. If the
-//! power fails during the copy, only the chip's boot loader can install a
-//! firmware (`just rescue`).
+//! finds errors of the transfer and files for another device, but it is no
+//! signature. If the power fails during the copy, only the chip's boot loader can
+//! install a firmware (`just rescue`).
 
 use crate::platform::Platform;
 
