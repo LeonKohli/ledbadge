@@ -118,6 +118,13 @@ impl Badge {
         self.screen.app().heard(self.now, address, rssi);
     }
 
+    /// Reports a pointer in front of the simulated badge, see `Eyes::sensed`.
+    pub fn sensed(&mut self, at: (i32, i32), is_stroke: bool) {
+        if let Screen::Eyes(eyes) = &mut self.screen {
+            eyes.sensed(self.now, at, is_stroke);
+        }
+    }
+
     /// Reports that a paired phone has connected or disconnected.
     pub fn bluetooth_connected(&mut self, connected: bool) {
         self.is_phone_connected = connected;

@@ -3,9 +3,9 @@
 #![expect(unsafe_code, reason = "JavaScript finds the functions by their exported names")]
 #![expect(clippy::large_stack_frames, reason = "WebAssembly has a stack of a megabyte")]
 
-use badge_core::protocol::PACKET;
+use badge_core::protocol::{Command, PACKET};
 use badge_core::storage::{BLOCK, FLASH_SIZE};
-use badge_core::{Badge, Battery, HEIGHT, Link, Platform, RadioMode, WIDTH};
+use badge_core::{Badge, Battery, Button, HEIGHT, Link, Platform, RadioMode, WIDTH};
 use std::cell::RefCell;
 
 const SECTOR: usize = BLOCK as usize;
@@ -21,6 +21,7 @@ struct Board {
     radio: RadioMode,
     /// When the badge began to wait for a phone.
     pairing_since: Option<u32>,
+    is_off: bool,
 }
 
 impl Platform for Board {
@@ -83,7 +84,9 @@ impl Platform for Board {
 
     fn disconnect(&mut self) {}
 
-    fn power_off(&mut self) {}
+    fn power_off(&mut self) {
+        self.is_off = true;
+    }
 
     fn install_firmware(&mut self, _len: u32) {}
 }
@@ -104,6 +107,7 @@ impl Simulator {
             random: 0x2f6e_2b1d,
             radio: RadioMode::Off,
             pairing_since: None,
+            is_off: false,
         };
         let badge = Badge::new(&mut board);
         Self { board, badge, pixels: [0; WIDTH * HEIGHT], packet: [0; PACKET] }
@@ -118,8 +122,31 @@ impl Simulator {
         }
     }
 
+    /// The top button switches the badge on and does nothing else, as on the real
+    /// one. Here, new content does so too, because the app has no other way.
+    fn wake(&mut self) {
+        let [_, _, command, button, ..] = self.packet;
+        let is_press = command == Command::Press as u8;
+        let wakes = if is_press {
+            button == Button::Top as u8 || button == Button::TopLong as u8
+        } else {
+            command != Command::GetSettings as u8
+        };
+        if wakes {
+            self.board.is_off = false;
+            self.badge = Badge::new(&mut self.board);
+        }
+        if is_press {
+            self.packet[2] = Command::Hello as u8;
+        }
+    }
+
     fn tick(&mut self, now: u32) {
         self.board.now = now;
+        if self.board.is_off {
+            self.pixels.fill(0);
+            return;
+        }
         self.hear();
         if self.board.radio == RadioMode::Pairing && self.board.pairing_since.is_none() {
             self.badge.bluetooth_connected(true);
@@ -184,6 +211,9 @@ pub extern "C" fn packet(id: usize) -> *mut u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn request(id: usize) -> usize {
     with_badge(id, |sim| {
+        if sim.board.is_off {
+            sim.wake();
+        }
         let packet = sim.packet;
         let Some(reply) = sim.badge.request(&mut sim.board, Link::Usb, &packet) else {
             return 0;
@@ -193,4 +223,12 @@ pub extern "C" fn request(id: usize) -> usize {
         reply.len()
     })
     .unwrap_or(0)
+}
+
+/// Tells the badge that the pointer is at `x` and `y`, -1 to 1 from its middle,
+/// and whether it strokes the fur around the badge.
+#[unsafe(no_mangle)]
+pub extern "C" fn sense(id: usize, x: f32, y: f32, is_stroke: bool) {
+    let fixed = |value: f32| (value * 65_536.0) as i32;
+    with_badge(id, |sim| sim.badge.sensed((fixed(x), fixed(y)), is_stroke));
 }
