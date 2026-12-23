@@ -4,7 +4,7 @@ use crate::font;
 use crate::math;
 use crate::motion::{ENTER_MILLIS, Entrance, LEAVE_MILLIS, Phase};
 use crate::name_pages::{self, Page, TextEffect};
-use crate::scene::{self, NOTHING, Scene};
+use crate::scene::{self, ALL_IN_TURN, NOTHING, Scene, TURN_MILLIS};
 
 const SCROLL_MILLIS: u32 = 40;
 const WELCOME: &str = "Hello! Set your name in the web app";
@@ -53,21 +53,36 @@ impl NamePages {
 /// The name, alone or with a scene.
 pub struct NameTag {
     pages: NamePages,
+    /// The setting for which the scene was loaded.
     backdrop: u8,
+    number: u8,
+    since: u32,
     scene: Scene,
 }
 
 impl NameTag {
     pub fn new() -> Self {
-        Self { pages: NamePages::default(), backdrop: NOTHING, scene: Scene::Nothing }
+        Self {
+            pages: NamePages::default(),
+            backdrop: NOTHING,
+            number: NOTHING,
+            since: 0,
+            scene: Scene::Nothing,
+        }
     }
 }
 
 impl App for NameTag {
     fn draw(&mut self, context: &mut Context) {
-        if self.backdrop != context.settings.backdrop {
-            self.backdrop = context.settings.backdrop;
-            self.scene = Scene::load(context.platform, self.backdrop);
+        let backdrop = context.settings.backdrop;
+        let is_turn_over = backdrop == ALL_IN_TURN && context.now.wrapping_sub(self.since) > TURN_MILLIS;
+        if self.backdrop != backdrop || is_turn_over {
+            self.number = match backdrop {
+                ALL_IN_TURN => scene::next_turn(context.platform, self.number),
+                number => number,
+            };
+            (self.backdrop, self.since) = (backdrop, context.now);
+            self.scene = Scene::load(context.platform, self.number);
         }
         self.pages.draw(context);
         self.scene.draw(context, true);

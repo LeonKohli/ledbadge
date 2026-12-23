@@ -1,19 +1,33 @@
 //! Patterns are formulas in the style of tixy.land: the badge calculates the
 //! formula for every pixel, and the result from 0 to 1 is its brightness.
 //!
-//! The variables are `t` for the seconds, `x` for the column, `y` for the row,
-//! `i` for the number of the pixel, and `h`, `m` and `s` for the time of day.
+//! The variables are `x` for the column, `y` for the row, `i` for the number of the
+//! pixel, `h`, `m` and `s` for the time of day, and `t` for the seconds since the
+//! last quarter of an hour, so that badges whose clocks are set move in step.
 //! `last(x,y)` is a pixel of the last frame, `near(x,y)` the sum of its eight
-//! neighbours, and `name(x,y)` a pixel of the name. A title can come first, as in
-//! `Fire: y/10`.
+//! neighbours, and `name(x,y)` a pixel of the name. `num(a)` writes a number in the
+//! middle. A title can come first, as in `Fire: y/10`.
+//!
+//! `in(n)` is the value number `n`, from 0, that a computer sends with
+//! `Command::Input`, such as a temperature. Without one it is 0.
+//!
+//! A formula with `in` or one of these variables is an app and gets the short
+//! presses: `a` counts those of the top button, `b` those of the side button, and
+//! `p` is the seconds since the last one, or 32 767 before the first.
 //!
 //! The parser turns a formula into operators for a stack machine, which `run.rs`
 //! runs on a whole column at once.
 
 mod run;
 
+use crate::apps::Press;
+use crate::time::Time;
+use run::{Values, whole};
+
 /// The longest formula, including its title.
 pub const MAX_SOURCE_BYTES: usize = 160;
+/// How many values `in(n)` can read. As many fit in a packet.
+pub const INPUTS: usize = 15;
 const MAX_OPS: usize = 128;
 const MAX_CONSTANTS: usize = 24;
 const MAX_STACK: usize = 12;
@@ -77,6 +91,8 @@ enum Op {
     Last,
     Near,
     Name,
+    Number,
+    Input,
 }
 
 const SIGNS: [(&str, Op); 3] = [("-", Op::Neg), ("!", Op::Not), ("~", Op::Invert)];
@@ -110,7 +126,7 @@ const BINARY: [(&str, u8, Op); 18] = [
 ];
 
 /// Each function with the number of its arguments.
-const FUNCTIONS: [(&str, usize, Op); 13] = [
+const FUNCTIONS: [(&str, usize, Op); 15] = [
     ("sin", 1, Op::Sin),
     ("cos", 1, Op::Cos),
     ("abs", 1, Op::Abs),
@@ -124,15 +140,24 @@ const FUNCTIONS: [(&str, usize, Op); 13] = [
     ("last", 2, Op::Last),
     ("near", 2, Op::Near),
     ("name", 2, Op::Name),
+    ("num", 1, Op::Number),
+    ("in", 1, Op::Input),
 ];
 
-const VARIABLES: [&str; 7] = ["t", "x", "y", "i", "h", "m", "s"];
+const VARIABLES: [&str; 10] = ["t", "x", "y", "i", "h", "m", "s", "a", "b", "p"];
+/// The words that make a pattern an app, because without the buttons or an input it
+/// would only stand still.
+const APP_WORDS: [&str; 4] = ["a", "b", "p", "in"];
 
 pub struct Pattern {
     ops: [Op; MAX_OPS],
     len: usize,
     constants: [i32; MAX_CONSTANTS],
     constants_len: usize,
+    is_app: bool,
+    /// How often the top and the side button were pressed, and when the last time.
+    presses: [u16; 2],
+    pressed_at: Option<u32>,
 }
 
 /// Returns the title of a formula, if it has one, and where the formula itself
@@ -144,10 +169,25 @@ pub fn title(line: &str) -> (Option<&str>, usize) {
     }
 }
 
+/// Whether the formula in a line is an app. It only looks at the words,
+/// because parsing takes too much stack while the user presses a button.
+pub fn is_app(line: &str) -> bool {
+    let formula = line.get(title(line).1..).unwrap_or("");
+    formula.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| APP_WORDS.contains(&word))
+}
+
 impl Pattern {
     /// An empty pattern, which draws nothing.
     pub const fn new() -> Self {
-        Self { ops: [Op::Const(0); MAX_OPS], len: 0, constants: [0; MAX_CONSTANTS], constants_len: 0 }
+        Self {
+            ops: [Op::Const(0); MAX_OPS],
+            len: 0,
+            constants: [0; MAX_CONSTANTS],
+            constants_len: 0,
+            is_app: false,
+            presses: [0; 2],
+            pressed_at: None,
+        }
     }
 
     /// Replaces this pattern by the formula, or by the empty pattern if the
@@ -155,6 +195,7 @@ impl Pattern {
     /// copies.
     pub fn parse(&mut self, source: &str) -> Result<(), Error> {
         (self.len, self.constants_len) = (0, 0);
+        (self.is_app, self.presses, self.pressed_at) = (is_app(source), [0; 2], None);
         let mut parser = Parser { source, at: title(source).1, depth: 0, nesting: 0, out: self };
         let result = parser.formula();
         if result.is_err() {
@@ -167,9 +208,55 @@ impl Pattern {
         self.len == 0
     }
 
+    /// The values of `VARIABLES`. `x` and `i` are still missing, because they are
+    /// different in each column. It is not in `run.rs`, where it would take up RAM.
+    #[inline(never)]
+    fn variables(&self, millis: u32, clock: Option<u64>) -> [Values; VARIABLES.len()] {
+        // Numbers end at 32 767. `t` starts over long before, so that `t*36` fits too.
+        const T_MILLIS: u64 = 900_000;
+        const MAX_MILLIS: u32 = 32_767_000;
+        let since_press = self.pressed_at.map_or(MAX_MILLIS, |at| millis.wrapping_sub(at).min(MAX_MILLIS));
+        // By the clock, all badges and the preview move in step.
+        let t = clock.unwrap_or(millis.into()) % T_MILLIS;
+        let clock = clock.map_or(0, |clock| Time(clock).seconds_of_day()) as usize;
+        let [top, side] = self.presses.map(|count| whole(count.into()));
+        let numbers = [
+            seconds(t as u32),
+            0,
+            0,
+            0,
+            whole(clock / 3600),
+            whole(clock / 60 % 60),
+            whole(clock % 60),
+            top,
+            side,
+            seconds(since_press),
+        ];
+        let mut values = [Values::uniform(0); VARIABLES.len()];
+        for (value, number) in values.iter_mut().zip(numbers) {
+            value.set(number);
+        }
+        values[2] = Values::rows(whole);
+        values
+    }
+
+    pub fn is_app(&self) -> bool {
+        self.is_app
+    }
+
+    pub fn press(&mut self, press: Press, now: u32) {
+        let count = &mut self.presses[usize::from(press == Press::Side)];
+        *count = count.saturating_add(1);
+        self.pressed_at = Some(now);
+    }
+
     pub fn uses_name(&self) -> bool {
         self.ops[..self.len].contains(&Op::Name)
     }
+}
+
+fn seconds(millis: u32) -> i32 {
+    whole((millis / 1000) as usize) + (millis % 1000 * 65_536 / 1000) as i32
 }
 
 struct Parser<'a> {
@@ -346,21 +433,21 @@ fn number(token: &str) -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::run::{Pictures, Values};
+    use super::run::Sources;
     use super::*;
     use crate::canvas::{FULL, HEIGHT, WIDTH};
     use crate::math::ONE;
 
     fn value(source: &str) -> f64 {
-        let vars = [2, 3, 4, 5, 6, 7, 8].map(|v| Values::uniform(v << 16));
+        let vars = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(|v| Values::uniform(v << 16));
         let mut last = [[0; HEIGHT]; WIDTH];
         last[3][4] = FULL;
         last[4][4] = FULL;
-        let pictures = Pictures { last: &last, name: &last };
+        let sources = Sources { last: &last, name: &last, inputs: &core::array::from_fn(|n| whole(n * 10)) };
         let mut stack = [Values::uniform(0); MAX_STACK + 1];
         let mut pattern = Pattern::new();
         pattern.parse(source).unwrap();
-        f64::from(pattern.run(&vars, &pictures, &mut stack)[0]) / f64::from(ONE)
+        f64::from(pattern.run(&vars, &sources, &mut stack)[0]) / f64::from(ONE)
     }
 
     #[test]
@@ -385,6 +472,8 @@ mod tests {
             ("last(x,y)+last(x-9,y)", 1.0),
             ("near(x,y)", 1.0),
             ("name(x+.6,y-.4)", 1.0),
+            ("in(1.9)+in(14)", 150.0),
+            ("in(15)+in(-1)", 0.0),
             ("Title: x==3?y:t", 4.0),
         ] {
             assert_eq!(value(source), expected, "{source}");

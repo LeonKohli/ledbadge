@@ -36,7 +36,8 @@ pub enum Command {
     /// display, packed as in `Canvas::packed_byte`
     Screen = 4,
     /// Response: brightness from 0 to 3 (1), scene behind the name (1), best
-    /// score in Snake (2), Bluetooth is off (1), zeros (3)
+    /// score in Snake (2), Bluetooth is off (1), scene that the badge starts with
+    /// or 0 for the name (1), zeros (2)
     GetSettings = 5,
     /// The 8 bytes that `GetSettings` returns
     SetSettings = 6,
@@ -59,6 +60,11 @@ pub enum Command {
     Show = 12,
     /// Position in the badge's menu (1)
     Open = 13,
+    /// Seconds until they expire (1), up to 15 numbers in 65536ths (4 each).
+    /// Formulas read them with `in(n)`. Those left out are 0.
+    Input = 14,
+    /// Text. Shows it once, then goes on with what was there. An empty one ends it.
+    Say = 15,
 }
 
 impl Command {
@@ -79,6 +85,8 @@ impl Command {
             Try,
             Show,
             Open,
+            Input,
+            Say,
         ]
         .into_iter()
         .find(|command| *command as u8 == id)

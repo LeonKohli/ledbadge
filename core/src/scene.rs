@@ -1,8 +1,8 @@
 //! Scenes are everything that moves, on the whole panel or with the name.
 //!
 //! Their numbers are stored in the settings and part of the protocol: 0 is
-//! nothing, 1 to 99 are the patterns, 200 onwards the effects in the order of
-//! `EFFECTS`, and 255 is the film.
+//! nothing, 1 to 99 are the patterns, 100 is all scenes in turn, 200 onwards the
+//! effects in the order of `EFFECTS`, and 255 is the film.
 
 use crate::apps::Context;
 use crate::effect::{EFFECTS, Effect};
@@ -13,8 +13,13 @@ use crate::stored_patterns;
 
 pub const NOTHING: u8 = 0;
 pub const FIRST_PATTERN: u8 = 1;
+/// Only behind the name, see `NameTag`.
+pub const ALL_IN_TURN: u8 = 100;
 pub const FIRST_EFFECT: u8 = 200;
 pub const FILM: u8 = 255;
+
+/// How long each scene is shown when they take turns.
+pub const TURN_MILLIS: u32 = 15_000;
 
 const LAST_EFFECT: u8 = FIRST_EFFECT + EFFECTS.len() as u8 - 1;
 
@@ -54,12 +59,12 @@ impl Scene {
     /// or if `keeps_name` is set. In that case the name stays readable in front
     /// of a scene that does not use it.
     pub fn draw(&mut self, context: &mut Context, keeps_name: bool) {
-        let clock = context.seconds_of_day();
+        let clock = context.platform.clock();
         let canvas = &mut *context.canvas;
         canvas.name = canvas.columns;
         match self {
             Self::Nothing => return,
-            Self::Pattern(pattern) => pattern.draw(canvas, context.now, clock),
+            Self::Pattern(pattern) => pattern.draw(canvas, context.now, clock, context.inputs),
             Self::Effect(effect) => effect.draw(canvas, context.now),
             Self::Film(film) => film.draw(context.platform, canvas, context.now),
         }
@@ -70,14 +75,24 @@ impl Scene {
 }
 
 /// The number of the next scene: first the effects, then the film, the patterns
-/// and nothing.
+/// that are no apps, nothing, and all in turn.
 pub fn after(platform: &dyn Platform, number: u8) -> u8 {
     match number {
-        NOTHING => FIRST_EFFECT,
+        NOTHING => ALL_IN_TURN,
+        ALL_IN_TURN => FIRST_EFFECT,
         LAST_EFFECT if film::exists(platform) => FILM,
-        LAST_EFFECT | FILM => FIRST_PATTERN,
         FIRST_EFFECT..LAST_EFFECT => number + 1,
-        _ if number < stored_patterns::count(platform) => number + 1,
-        _ => NOTHING,
+        _ => {
+            let pattern = if number < FIRST_EFFECT { number } else { NOTHING };
+            stored_patterns::next(platform, pattern, false).unwrap_or(NOTHING)
+        }
+    }
+}
+
+/// The number of the scene whose turn is after `number`.
+pub fn next_turn(platform: &dyn Platform, number: u8) -> u8 {
+    match after(platform, number) {
+        NOTHING | ALL_IN_TURN => FIRST_EFFECT,
+        next => next,
     }
 }

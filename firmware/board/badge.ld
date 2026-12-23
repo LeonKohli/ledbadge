@@ -3,7 +3,7 @@ ENTRY( _start )
 
 MEMORY
 {
-	FLASH (rx) : ORIGIN = 0x00000000, LENGTH = 128K	/* FIRMWARE_MAX in core/src/storage.rs */
+	FLASH (rx) : ORIGIN = 0x00000000, LENGTH = 120K	/* FIRMWARE_MAX in core/src/storage.rs */
 	RAM (xrw) : ORIGIN = 0x20003800, LENGTH = 32K
 }
 
@@ -43,7 +43,7 @@ SECTIONS
         hot_pixels = .; *(.text.*badge_core6motion*11draw_pixels*);
         hot_light = .; *(.text.*badge_core6canvas*9add_light*);
         hot_splat = .; *(.text.*badge_core6canvas*5splat*);
-        hot_overlay = .; *(.text.*badge_core6canvas*12overlay_name*);
+        hot_overlay = .; *(.text.*badge_core6canvas*18draw_name_in_front*);
         hot_sample = .; *(.text.*badge_core6canvas12sample_light*);
         hot_level = .; *(.text.*badge_core6canvas8level_of*);
         hot_warp = .; *(.text.*badge_core6effect4warp*);
@@ -151,7 +151,7 @@ SECTIONS
 	       hot_sent < hot_end,
 	       "a function that belongs in the RAM was not found, see .highcode")
 
-	/* The stack holds the whole Badge, 5K. Drawing needs up to 2.5K more, and the
-	 * interrupts 1.6K, most of it while a phone pairs. */
+	/* The main loop takes 5.3K of the stack, most of it for the Badge. Drawing needs
+	 * up to 2.3K more, and the interrupts 1.7K while a phone pairs. */
 	ASSERT(_eusrstack - _end >= 9K + 512, "too little RAM is left for the stack")
 }

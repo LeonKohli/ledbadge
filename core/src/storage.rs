@@ -1,18 +1,22 @@
 //! What the badge keeps in its program flash.
 //!
-//! | Address   | Size    | Content              |
-//! |-----------|---------|----------------------|
-//! | `0x00000` | 128 KiB | the running firmware |
-//! | `0x20000` | 128 KiB | staging area         |
-//! | `0x40000` | 160 KiB | film                 |
-//! | `0x68000` | 8 KiB   | name                 |
-//! | `0x6A000` | 4 KiB   | patterns             |
-//! | `0x6B000` | 4 KiB   | settings             |
-//! | `0x6C000` | 4 KiB   | Bluetooth keys       |
-//! | `0x6D000` | 12 KiB  | free                 |
+//! | Address   | Size    | Content                      |
+//! |-----------|---------|------------------------------|
+//! | `0x00000` | 120 KiB | the running firmware         |
+//! | `0x20000` | 120 KiB | staging area                 |
+//! | `0x3E000` | 4 KiB   | settings, second place       |
+//! | `0x3F000` | 4 KiB   | Bluetooth keys, second place |
+//! | `0x40000` | 160 KiB | film                         |
+//! | `0x68000` | 8 KiB   | name                         |
+//! | `0x6A000` | 4 KiB   | patterns                     |
+//! | `0x6B000` | 4 KiB   | settings                     |
+//! | `0x6C000` | 4 KiB   | Bluetooth keys               |
+//! | `0x6D000` | 8 KiB   | name, second place           |
+//! | `0x6F000` | 4 KiB   | patterns, second place       |
 //!
 //! Every object but the firmware starts with a header of 8 bytes, `MAGIC` and
-//! its length.
+//! its length. An object with two places goes to the one that is not in use, and
+//! the old one counts until the new one is complete.
 //!
 //! A new firmware is written to the staging area, checked there against its
 //! checksum and `FIRMWARE_MARK`, and then copied over the running one. The check
@@ -27,7 +31,7 @@ pub const FLASH_SIZE: u32 = 0x70000;
 pub const BLOCK: u32 = 4096;
 /// The most space that a firmware may take. `firmware/board/badge.ld` has the
 /// same limit.
-pub const FIRMWARE_MAX: u32 = 0x20000;
+pub const FIRMWARE_MAX: u32 = 0x1e000;
 pub const STAGING: u32 = 0x20000;
 
 const HEADER: u32 = 8;
@@ -60,15 +64,15 @@ impl Object {
             .find(|object| *object as u8 == id)
     }
 
-    /// Start address and size, both whole blocks.
-    const fn region(self) -> (u32, u32) {
+    /// The addresses where the object can be, and its size, all whole blocks.
+    const fn places(self) -> (&'static [u32], u32) {
         match self {
-            Self::Firmware => (STAGING, FIRMWARE_MAX),
-            Self::Film => (0x40000, 0x28000),
-            Self::Name => (0x68000, 0x2000),
-            Self::Patterns => (0x6a000, 0x1000),
-            Self::Settings => (0x6b000, 0x1000),
-            Self::BluetoothKeys => (0x6c000, 0x1000),
+            Self::Firmware => (&[STAGING], FIRMWARE_MAX),
+            Self::Film => (&[0x40000], 0x28000),
+            Self::Name => (&[0x68000, 0x6d000], 0x2000),
+            Self::Patterns => (&[0x6a000, 0x6f000], 0x1000),
+            Self::Settings => (&[0x6b000, 0x3e000], 0x1000),
+            Self::BluetoothKeys => (&[0x6c000, 0x3f000], 0x1000),
         }
     }
 
@@ -85,26 +89,30 @@ impl Object {
         }
     }
 
-    fn stored_len(self, platform: &dyn Platform) -> Option<u32> {
+    /// The address and length of what is stored. If the power failed before the
+    /// old one of two was invalidated, both are complete and either will do.
+    fn stored(self, platform: &dyn Platform) -> Option<(u32, u32)> {
         if self.header() == 0 {
             return None;
         }
-        let (start, size) = self.region();
-        let mut header = [0; HEADER as usize];
-        platform.flash_read(start, &mut header);
-        let [a, b, c, d, len @ ..] = header;
-        let len = u32::from_le_bytes(len);
-        (u32::from_le_bytes([a, b, c, d]) == MAGIC && len <= size - HEADER).then_some(len)
+        let (places, size) = self.places();
+        places.iter().find_map(|&start| {
+            let mut header = [0; HEADER as usize];
+            platform.flash_read(start, &mut header);
+            let [a, b, c, d, len @ ..] = header;
+            let len = u32::from_le_bytes(len);
+            (u32::from_le_bytes([a, b, c, d]) == MAGIC && len <= size - HEADER).then_some((start, len))
+        })
     }
 
     pub fn len(self, platform: &dyn Platform) -> u32 {
-        self.stored_len(platform).unwrap_or(self.built_in().len() as u32)
+        self.stored(platform).map_or(self.built_in().len() as u32, |(_, len)| len)
     }
 
     /// Fills the buffer from `offset`. Both have to lie within the length.
     pub fn read(self, platform: &dyn Platform, offset: u32, buffer: &mut [u8]) {
-        if self.stored_len(platform).is_some() {
-            platform.flash_read(self.region().0 + self.header() + offset, buffer);
+        if let Some((start, _)) = self.stored(platform) {
+            platform.flash_read(start + self.header() + offset, buffer);
         } else {
             buffer.copy_from_slice(&self.built_in()[offset as usize..][..buffer.len()]);
         }
@@ -112,18 +120,32 @@ impl Object {
 }
 
 /// An object on its way into the flash. `commit` writes the header last, so an
-/// interrupted upload leaves an empty object and never a damaged one.
+/// interrupted upload never leaves a damaged object: the old one stays if there
+/// is a second place, and otherwise the object is empty.
 pub struct Upload {
     object: Object,
+    start: u32,
+    /// Where the object is that this one replaces, if that is another place.
+    old: Option<u32>,
     total: u32,
     written: u32,
     erased_to: u32,
 }
 
 impl Upload {
-    pub fn begin(object: Object, total: u32) -> Option<Self> {
-        let (start, size) = object.region();
-        (total <= size - object.header()).then_some(Self { object, total, written: 0, erased_to: start })
+    pub fn begin(platform: &dyn Platform, object: Object, total: u32) -> Option<Self> {
+        let (places, size) = object.places();
+        let stored = object.stored(platform).map(|(start, _)| start);
+        let start = *places.iter().find(|&&start| Some(start) != stored).or(places.first())?;
+        let old = stored.filter(|&old| old != start);
+        (total <= size - object.header()).then_some(Self {
+            object,
+            start,
+            old,
+            total,
+            written: 0,
+            erased_to: start,
+        })
     }
 
     /// Takes the pieces in order. All but the last have a multiple of 4 bytes.
@@ -135,7 +157,7 @@ impl Upload {
         if end > self.total || (!end.is_multiple_of(4) && end != self.total) {
             return false;
         }
-        let address = self.object.region().0 + self.object.header() + offset;
+        let address = self.start + self.object.header() + offset;
         self.erase_to(platform, address + data.len() as u32);
         platform.flash_write(address, data);
         self.written = end;
@@ -144,7 +166,7 @@ impl Upload {
 
     /// Checks what the flash contains and makes the object valid.
     pub fn commit(mut self, platform: &mut dyn Platform, crc: u32) -> bool {
-        let (start, _) = self.object.region();
+        let start = self.start;
         if self.written != self.total || (self.object == Object::Firmware && !self.has_mark(platform)) {
             return false;
         }
@@ -164,6 +186,9 @@ impl Upload {
         if self.object.header() > 0 {
             let header = u64::from(self.total) << 32 | u64::from(MAGIC);
             platform.flash_write(start, &header.to_le_bytes());
+        }
+        if let Some(old) = self.old {
+            invalidate(platform, old);
         }
         true
     }
@@ -188,6 +213,9 @@ impl Upload {
     }
 
     fn erase_to(&mut self, platform: &mut dyn Platform, end: u32) {
+        if self.erased_to == self.start && self.object.header() > 0 {
+            invalidate(platform, self.start);
+        }
         while self.erased_to < end {
             platform.flash_erase(self.erased_to);
             self.erased_to += BLOCK;
@@ -195,8 +223,14 @@ impl Upload {
     }
 }
 
+/// Clears the `MAGIC` of an object. Erasing alone could leave a valid header in
+/// front of damaged content if the power fails meanwhile.
+fn invalidate(platform: &mut dyn Platform, start: u32) {
+    platform.flash_write(start, &[0; 4]);
+}
+
 pub fn store(platform: &mut dyn Platform, object: Object, data: &[u8]) {
-    if let Some(mut upload) = Upload::begin(object, data.len() as u32) {
+    if let Some(mut upload) = Upload::begin(platform, object, data.len() as u32) {
         upload.write(platform, 0, data);
         upload.commit(platform, crc32(data));
     }

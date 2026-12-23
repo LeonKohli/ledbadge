@@ -34,3 +34,12 @@ fn nothing_replaces_a_checked_image_before_it_is_installed() {
         assert_eq!(staged, image());
     }
 }
+
+#[test]
+fn an_almost_empty_battery_refuses_a_firmware() {
+    let mut rig = Rig::new();
+    rig.board.millivolts = 3400;
+    rig.wait(FRAME_MILLIS);
+    assert_eq!(rig.begin(Link::Usb, Object::Firmware, 4096), Status::Invalid);
+    assert_eq!(rig.begin(Link::Usb, Object::Name, 4096), Status::Ok);
+}

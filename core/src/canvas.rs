@@ -82,16 +82,15 @@ impl Canvas {
         }
     }
 
-    /// Draws the name over the picture, and dims the picture to a twelfth of its
-    /// light: signs are easiest to read at a contrast from 8:1 to 12:1.
-    pub fn draw_name_in_front(&mut self) {
-        self.columns.iter_mut().flatten().for_each(|level| *level = (u16::from(*level) * 74 / 256) as u8);
-        self.overlay_name();
-    }
-
-    /// Draws the name over the picture, with a dark outline of one pixel.
+    /// Draws the name over the picture. The picture lights up the letters, because a
+    /// long name leaves no other place to see it. Around them it gets a twelfth of its
+    /// light: signs are easiest to read at a contrast from 8:1 to 12:1. The pixels next
+    /// to a letter stay dark.
     #[inline(never)]
-    fn overlay_name(&mut self) {
+    pub fn draw_name_in_front(&mut self) {
+        /// Of a letter where the picture is dark.
+        const LETTER_LEVEL: u32 = 150;
+        const LIGHT: u32 = FULL as u32;
         let letters = &self.name;
         let lit = |x: usize| {
             let column = letters.get(x).unwrap_or(&[0; HEIGHT]);
@@ -103,9 +102,13 @@ impl Canvas {
             let wide = before | here | after;
             let covered = wide | wide << 1 | wide >> 1;
             for (y, (level, &letter)) in column.iter_mut().zip(letters).enumerate() {
-                if covered >> y & 1 == 1 {
-                    *level = letter;
-                }
+                let picture = u32::from(*level);
+                *level = if covered >> y & 1 == 1 {
+                    let share = LETTER_LEVEL + (LIGHT - LETTER_LEVEL) * picture / LIGHT;
+                    (u32::from(letter) * share / LIGHT) as u8
+                } else {
+                    (picture * 74 / 256) as u8
+                };
             }
             (before, here) = (here, after);
         }

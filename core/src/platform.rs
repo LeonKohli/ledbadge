@@ -69,7 +69,8 @@ pub trait Platform {
     fn flash_read(&self, address: u32, buffer: &mut [u8]);
     /// Erases the block of `storage::BLOCK` bytes that starts at `address`.
     fn flash_erase(&mut self, address: u32);
-    /// Writes to erased flash. `address` is a multiple of 4.
+    /// Can only clear bits, so new data needs erased flash. `address` is a multiple
+    /// of 4.
     fn flash_write(&mut self, address: u32, data: &[u8]);
     /// Local time in milliseconds since 2020, or `None` if it was never set.
     fn clock(&self) -> Option<u64>;

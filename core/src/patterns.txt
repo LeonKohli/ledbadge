@@ -15,3 +15,7 @@ Waving: name(x,y+sin(x/6-t*4)*1.6)*(.75+sin(x/6-t*4+1)*.25)
 Echo: max(name(x+sin(t*2)*3,y+cos(t*3)*1.5),last(x,y)*.8)
 Sparkle: name(x,y)*(.55+random(i+floor(t*9))*.45)+(random(i*7+floor(t*5))>.985)*.5
 Snow: name(x,y)>.3?1:y<1&&random(i+t*77)>.995?.4:t%.1>=.02?last(x,y):last(x,y)>.2?((y>9||last(x,y+1)>.2)&&random(i+t*9)>.012)*.4:abs(last(x,y-1)-.4)<.1?.4:0
+Counter: num(a-b)
+Dice: !a||p<.6?num(1+floor(random(floor(t*20))*6)):last(x,y)
+Timer: !a?num(60):p<60*a?max(num(60*a-p),y>9&&x<44-p/60/a*44):t%1>.5
+Reflex: a%2?(p>1+random(a)*3)*num((p-1-random(a)*3)*1000):a?last(x,y):num(0)

@@ -43,6 +43,9 @@ stays dark, repeat these steps.
 | Side | next effect | brightness |
 | Both | | off; the top button switches it on again |
 
+When the battery is low, the display gets darker. Updates need some charge or the
+cable.
+
 To pair a phone or computer, open **Phone** in the menu and connect in the web
 app. Your device and the badge then show the same six digits. Confirm them on
 your device, and with the side button on the badge. From then on, they connect
@@ -52,7 +55,21 @@ The connection is encrypted with standard Bluetooth pairing (LE Secure
 Connections), and only paired devices can connect. In **Phone**, the side button
 switches Bluetooth off and on.
 
-Bluetooth needs Chrome or Edge. USB also works in Firefox.
+Bluetooth needs Chrome or Edge. On Windows and Linux, pair the badge in the
+system's Bluetooth settings first. USB also works in Firefox.
+
+## Live data
+
+A formula reads with `in(0)` to `in(14)` what a computer sends. This shows the
+load of a Mac, and 0 once ten seconds pass without a new number:
+
+```sh
+badge try 'num(in(0) * 100)'
+while sleep 2; do LC_ALL=C sysctl -n vm.loadavg | tr -d '{}'; done | badge input 10
+```
+
+`badge say 'Build done'` shows a text once, then the badge goes on with what it
+did. `cargo install --path cli` installs the command.
 
 ## Development
 

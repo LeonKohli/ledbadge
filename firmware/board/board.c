@@ -19,7 +19,7 @@
 #define DEBOUNCE 20
 #define LONG_PRESS 500
 #define BOTH_PRESS 1000
-#define BOOT_LOADER_PRESS 3000
+#define BOOT_LOADER_PRESS 10000
 
 /* ---- time and watchdog */
 
@@ -295,20 +295,26 @@ __attribute__((noreturn, noinline))
 static void replace_firmware(uint32_t from, uint32_t len)
 {
 	uint32_t buffer[EEPROM_PAGE_SIZE / 4];
+	uint32_t end = (len + EEPROM_PAGE_SIZE - 1) & ~(EEPROM_PAGE_SIZE - 1u);
 
-	for (uint32_t at = 0; at < len;) {
+	/* The start comes last. If the power fails before that, the chip has no half
+	 * firmware to run, and its boot loader can wait for a new one. */
+	FLASH_ROM_ERASE(0, EEPROM_BLOCK_SIZE);
+	for (uint32_t at = end; at;) {
 		R8_WDOG_COUNT = 0;
-		if (at % EEPROM_BLOCK_SIZE == 0)
-			FLASH_ROM_ERASE(at, EEPROM_BLOCK_SIZE);
+		if (at == end || at % EEPROM_BLOCK_SIZE == 0)
+			FLASH_ROM_ERASE((at - 1) & ~(EEPROM_BLOCK_SIZE - 1u), EEPROM_BLOCK_SIZE);
+		at -= EEPROM_PAGE_SIZE;
 		for (unsigned i = 0; i < EEPROM_PAGE_SIZE / 4; i++)
 			buffer[i] = ((volatile uint32_t *)(from + at))[i];
 		FLASH_ROM_WRITE(at, buffer, EEPROM_PAGE_SIZE);
-		at += EEPROM_PAGE_SIZE;
 		for (unsigned i = 0; i < EEPROM_PAGE_SIZE / 4; i++) {
 			// cppcheck-suppress nullPointer ; flash starts at address 0
-			if (((volatile uint32_t *)(at - EEPROM_PAGE_SIZE))[i] != buffer[i]) {
+			if (((volatile uint32_t *)at)[i] != buffer[i]) {
 				/* Start this block again. */
-				at -= at % EEPROM_BLOCK_SIZE ? at % EEPROM_BLOCK_SIZE : EEPROM_BLOCK_SIZE;
+				at = (at | (EEPROM_BLOCK_SIZE - 1u)) + 1;
+				if (at > end)
+					at = end;
 				break;
 			}
 		}

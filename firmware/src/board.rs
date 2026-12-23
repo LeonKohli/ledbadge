@@ -49,6 +49,8 @@ const LAST_RESPONSE_MILLIS: u32 = 500;
 
 pub struct Board {
     usb: Stream,
+    /// The time of the frame that is drawn, as `Badge::tick` gets it.
+    pub now: u32,
 }
 
 impl Board {
@@ -57,7 +59,7 @@ impl Board {
         c::board_init();
         let mut unique = [0; 6];
         c::board_unique(&mut unique);
-        let board = Self { usb: Stream::new() };
+        let board = Self { usb: Stream::new(), now: 0 };
         let mut bonds = [0; BONDS_LEN];
         let is_stored = Object::BluetoothKeys.len(&board) == BONDS_LEN as u32;
         if is_stored {
@@ -185,7 +187,10 @@ impl Platform for Board {
 
     fn clock(&self) -> Option<u64> {
         let mut millis = 0;
-        c::clock_get(&mut millis).then_some(millis)
+        let is_set = c::clock_get(&mut millis);
+        // Patterns move with the clock, so it has to go on as evenly as the frames.
+        let until_frame = self.now.wrapping_sub(self.millis()) as i32;
+        is_set.then(|| millis.saturating_add_signed(until_frame.into()))
     }
 
     fn set_clock(&mut self, millis: u64) {
@@ -193,7 +198,9 @@ impl Platform for Board {
     }
 
     fn battery(&mut self) -> Battery {
-        Battery { millivolts: c::board_battery_mv(), charging: c::board_charging() }
+        let battery = Battery { millivolts: c::board_battery_mv(), charging: c::board_charging() };
+        radio::with(|ble, _| ble.set_battery_level(battery.percent()));
+        battery
     }
 
     fn random(&mut self) -> u32 {

@@ -1,5 +1,8 @@
 //! A font of 5x7 pixels, with a byte for each column and bit 0 at the top.
 
+use crate::apps::Text;
+use crate::canvas::WIDTH;
+
 /// The columns of a character, without empty ones at its sides.
 pub fn columns(c: char) -> &'static [u8] {
     let glyph: &[u8; 5] = match c {
@@ -21,6 +24,21 @@ pub fn columns(c: char) -> &'static [u8] {
 
 pub fn width(text: &str) -> i32 {
     text.chars().map(|c| columns(c).len() as i32 + 1).sum::<i32>() - 1
+}
+
+/// The pixels in column `x` of the panel if `number` stands in its middle, with
+/// bit 0 at the top.
+#[inline(never)]
+pub fn number_column(number: i32, x: i32) -> u32 {
+    let text = Text::new(format_args!("{number}"));
+    let mut left = (WIDTH as i32 - width(text.as_str())) / 2;
+    for glyph in text.as_str().chars().map(columns) {
+        if let Some(&pixels) = usize::try_from(x - left).ok().and_then(|x| glyph.get(x)) {
+            return u32::from(pixels) << 2;
+        }
+        left += glyph.len() as i32 + 1;
+    }
+    0
 }
 
 /// From the space to the tilde.

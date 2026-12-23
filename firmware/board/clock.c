@@ -127,7 +127,7 @@ bool clock_get(uint64_t *millis)
 /* ticks is the right time now. */
 static void calibrate(uint64_t ticks)
 {
-	uint64_t started_at, rate;
+	uint64_t started_at, rate, known = calibration.rate;
 
 	if (!can_calibrate)
 		return;
@@ -137,7 +137,11 @@ static void calibrate(uint64_t ticks)
 		return;
 	rate = counted_off * 1000000 / (started_at - calibration.off_at);
 	if (rate > 500000 && rate < 1500000) {
-		calibration.rate = (uint32_t)(calibration.rate ? (calibration.rate + rate) / 2 : rate);
+		/* After a trip or a change to summer time, the new time says nothing about the
+		 * oscillator. The next one then counts as the first. */
+		bool is_plausible = !known || (rate > known * 98 / 100 && rate < known * 102 / 100);
+
+		calibration.rate = is_plausible ? (uint32_t)rate : 0;
 		save();
 	}
 }

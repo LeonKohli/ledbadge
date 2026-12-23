@@ -14,6 +14,23 @@ pub struct Board {
     pub pairing_code: Option<u32>,
     pub pairing_answer: Option<bool>,
     pub installed: Option<u32>,
+    pub millivolts: u16,
+    /// The power fails during the last of this many flash accesses.
+    pub power_fails_after: Option<u32>,
+}
+
+impl Board {
+    /// How many of `len` bytes a flash access still reaches.
+    fn powered(&mut self, len: usize) -> usize {
+        match &mut self.power_fails_after {
+            None => len,
+            Some(0) => 0,
+            Some(left) => {
+                *left -= 1;
+                if *left == 0 { len / 8 * 4 } else { len }
+            }
+        }
+    }
 }
 
 impl Platform for Board {
@@ -27,11 +44,14 @@ impl Platform for Board {
 
     fn flash_erase(&mut self, address: u32) {
         assert!(address.is_multiple_of(BLOCK));
-        self.flash[address as usize..][..BLOCK as usize].fill(0xff);
+        let len = self.powered(BLOCK as usize);
+        // An erase that is cut short can leave any part of the block as it was.
+        self.flash[address as usize..][..BLOCK as usize][BLOCK as usize - len..].fill(0xff);
     }
 
     fn flash_write(&mut self, address: u32, data: &[u8]) {
         assert!(address.is_multiple_of(4));
+        let data = &data[..self.powered(data.len())];
         for (stored, byte) in self.flash[address as usize..].iter_mut().zip(data) {
             // As in real flash, writing can only clear bits.
             *stored &= byte;
@@ -47,7 +67,7 @@ impl Platform for Board {
     }
 
     fn battery(&mut self) -> Battery {
-        Battery { millivolts: 4000, charging: false }
+        Battery { millivolts: self.millivolts, charging: false }
     }
 
     fn random(&mut self) -> u32 {
@@ -94,6 +114,8 @@ impl Rig {
             pairing_code: None,
             pairing_answer: None,
             installed: None,
+            millivolts: 4000,
+            power_fails_after: None,
         };
         let badge = Box::new(Badge::new(&mut board));
         Self { board, badge }
@@ -111,6 +133,10 @@ impl Rig {
     /// Draws a frame and counts the pixels that are not dark.
     pub fn lit(&mut self, now: u32) -> usize {
         self.frame(now).as_flattened().iter().filter(|&&level| level >= VISIBLE_LEVEL).count()
+    }
+
+    pub fn now(&self) -> u32 {
+        self.board.now
     }
 
     /// Lets `millis` pass without drawing the frames in between.
@@ -172,8 +198,15 @@ impl Rig {
     }
 
     pub fn read(&mut self, object: Object) -> Vec<u8> {
-        let response = self.usb(Command::Read, &[object as u8, 0, 0, 0, 0]);
-        response[4..].to_vec()
+        let mut data = Vec::new();
+        loop {
+            let offset = (data.len() as u32).to_le_bytes();
+            let response = self.usb(Command::Read, &[&[object as u8][..], &offset].concat());
+            if response.len() == 4 {
+                return data;
+            }
+            data.extend_from_slice(&response[4..]);
+        }
     }
 
     /// Shows `scene` with the name, at full brightness.

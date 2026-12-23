@@ -15,9 +15,9 @@ mod slideshow;
 mod snake;
 
 use crate::canvas::Canvas;
-use crate::pattern::Pattern;
+use crate::pattern::{INPUTS, Pattern};
 use crate::platform::{Battery, Platform, RadioMode};
-use crate::scene::{FILM, FIRST_PATTERN};
+use crate::scene::{FILM, FIRST_PATTERN, NOTHING};
 use crate::settings::Settings;
 use crate::storage::Object;
 use crate::time::Time;
@@ -30,6 +30,8 @@ pub struct Context<'a> {
     pub settings: &'a mut Settings,
     pub battery: Battery,
     pub is_phone_connected: bool,
+    /// See `Command::Input`.
+    pub inputs: &'a [i32; INPUTS],
     pub platform: &'a mut dyn Platform,
 }
 
@@ -80,7 +82,7 @@ pub struct Entry {
 }
 
 /// `Command::Open` refers to an entry by its position.
-pub static MENU: [Entry; 9] = [
+pub static MENU: [Entry; 10] = [
     Entry { title: "Name", open: |_| Screen::name() },
     Entry { title: "Phone", open: |_| Screen::Pair(pair::Pair) },
     Entry { title: "Scenes", open: |_| Screen::Slideshow(slideshow::Slideshow::new()) },
@@ -88,7 +90,8 @@ pub static MENU: [Entry; 9] = [
     Entry { title: "Eyes", open: |_| Screen::Eyes(eyes::Eyes::new()) },
     Entry { title: "Snake", open: |c| Screen::Snake(snake::Snake::new(c)) },
     Entry { title: "Radio", open: |_| Screen::Scanner(scanner::Scanner::new()) },
-    Entry { title: "Info", open: |_| Screen::Info(info::Info::new()) },
+    Entry { title: "Info", open: |_| Screen::info() },
+    Entry { title: "Apps", open: |c| Screen::Slideshow(slideshow::Slideshow::of_apps(c.platform)) },
     Entry { title: "Off", open: |_| Screen::off() },
 ];
 
@@ -103,6 +106,22 @@ impl Screen {
 
     pub fn off() -> Self {
         Self::Off(menu::Off)
+    }
+
+    /// What the badge shows when it is switched on: the name, or the scene that was
+    /// last chosen to stay alone.
+    pub fn start(scene: u8) -> Self {
+        if scene == NOTHING { Self::name() } else { Self::scene(scene) }
+    }
+
+    /// The scene for `start` that brings this screen back. `None` for what is only
+    /// opened for a while.
+    pub fn start_scene(&self) -> Option<u8> {
+        match self {
+            Self::Name(_) => Some(NOTHING),
+            Self::Slideshow(slideshow) => slideshow.chosen(),
+            _ => None,
+        }
     }
 
     /// Stays on one scene.
@@ -122,6 +141,10 @@ impl Screen {
             Object::Film => Self::scene(FILM),
             _ => Self::name(),
         }
+    }
+
+    pub fn info() -> Self {
+        Self::Info(info::Info::new())
     }
 
     pub fn is_menu(&self) -> bool {

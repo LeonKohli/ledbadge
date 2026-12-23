@@ -30,11 +30,11 @@ impl Uploads {
 
     /// Replaces an unfinished upload. Returns `None` if the object does not
     /// fit, or if a firmware is still waiting to be installed.
-    pub fn begin(&mut self, link: Link, object: Object, len: u32) -> Option<()> {
+    pub fn begin(&mut self, platform: &dyn Platform, link: Link, object: Object, len: u32) -> Option<()> {
         if object == Object::Firmware && self.image.is_some() {
             return None;
         }
-        self.transfer = Some(Transfer { link, upload: Upload::begin(object, len)? });
+        self.transfer = Some(Transfer { link, upload: Upload::begin(platform, object, len)? });
         Some(())
     }
 

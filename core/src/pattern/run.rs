@@ -3,8 +3,9 @@
 
 use core::cmp::Ordering::{Equal, Greater, Less};
 
-use super::{MAX_STACK, Op, Pattern, VARIABLES};
+use super::{INPUTS, MAX_STACK, Op, Pattern, VARIABLES};
 use crate::canvas::{Canvas, FULL, HEIGHT, Levels, WIDTH};
+use crate::font;
 use crate::math::{self, ONE};
 
 /// The values of one column. If they are uniform, only the first row is
@@ -20,11 +21,11 @@ impl Values {
         Self { rows: [value; HEIGHT], is_uniform: true }
     }
 
-    fn rows(f: impl Fn(usize) -> i32) -> Self {
+    pub fn rows(f: impl Fn(usize) -> i32) -> Self {
         Self { rows: core::array::from_fn(f), is_uniform: false }
     }
 
-    fn set(&mut self, value: i32) {
+    pub fn set(&mut self, value: i32) {
         self.rows[0] = value;
         self.is_uniform = true;
     }
@@ -44,40 +45,28 @@ impl Values {
     }
 }
 
-/// The pictures that a formula can read.
-pub(super) struct Pictures<'a> {
+/// What a formula can read besides its variables.
+pub(super) struct Sources<'a> {
     pub last: &'a Levels,
     pub name: &'a Levels,
+    pub inputs: &'a [i32; INPUTS],
 }
 
-const fn whole(value: usize) -> i32 {
+pub(super) const fn whole(value: usize) -> i32 {
     (value as i32) << 16
 }
 
 impl Pattern {
-    /// Replaces the picture on the canvas. `clock` is the time of day in seconds.
+    /// Replaces the picture on the canvas. `clock` is as in `Platform::clock`.
     #[inline(never)]
-    pub fn draw(&self, canvas: &mut Canvas, millis: u32, clock: u32) {
-        // 32 767 seconds is the largest number, so the time starts over after
-        // eight hours.
-        let millis = millis % 28_800_000;
-        let t = whole((millis / 1000) as usize) + (millis % 1000 * 65_536 / 1000) as i32;
-        let clock = clock as usize;
-        let mut vars = [
-            Values::uniform(t),
-            Values::uniform(0),
-            Values::rows(whole),
-            Values::uniform(0),
-            Values::uniform(whole(clock / 3600)),
-            Values::uniform(whole(clock / 60 % 60)),
-            Values::uniform(whole(clock % 60)),
-        ];
-        let pictures = Pictures { last: &canvas.last, name: &canvas.name };
+    pub fn draw(&self, canvas: &mut Canvas, millis: u32, clock: Option<u64>, inputs: &[i32; INPUTS]) {
+        let mut vars = self.variables(millis, clock);
+        let sources = Sources { last: &canvas.last, name: &canvas.name, inputs };
         let mut stack = [Values::uniform(0); MAX_STACK + 1];
         for (x, column) in canvas.columns.iter_mut().enumerate() {
             vars[1].set(whole(x));
             vars[3] = Values::rows(|y| whole(y * WIDTH + x));
-            let rows = self.run(&vars, &pictures, &mut stack);
+            let rows = self.run(&vars, &sources, &mut stack);
             for (level, &value) in column.iter_mut().zip(rows) {
                 *level = ((value.clamp(0, ONE) * i32::from(FULL) + ONE / 2) >> 16) as u8;
             }
@@ -92,7 +81,7 @@ impl Pattern {
     pub(super) fn run<'a>(
         &self,
         vars: &[Values; VARIABLES.len()],
-        pictures: &Pictures,
+        sources: &Sources,
         stack: &'a mut [Values; MAX_STACK + 1],
     ) -> &'a [i32; HEIGHT] {
         let mut top = 0;
@@ -115,6 +104,12 @@ impl Pattern {
                     top += 1;
                     continue;
                 }
+                Op::Number => {
+                    let [number, x] = [&stack[top - 1], &vars[1]].map(|values| values.rows[0] >> 16);
+                    let pixels = font::number_column(number, x);
+                    stack[top - 1] = Values::rows(|y| if pixels >> y & 1 == 1 { ONE } else { 0 });
+                    continue;
+                }
                 Op::JumpIfFalse(target) => (stack[top - 1].truth() == Some(false)).then_some(target),
                 Op::JumpIfTrue(target) => (stack[top - 1].truth() == Some(true)).then_some(target),
                 Op::JumpOverElse(target) => (stack[top - 2].truth() == Some(true)).then_some(target),
@@ -135,7 +130,7 @@ impl Pattern {
                             *value = if *value == 0 { no } else { yes };
                         }
                     } else if let [a, b] = used {
-                        op.apply(&mut a.rows[..count], &b.rows, pictures);
+                        op.apply(&mut a.rows[..count], &b.rows, sources);
                     }
                     continue;
                 }
@@ -197,6 +192,8 @@ impl Op {
             | Op::Floor
             | Op::Sqrt
             | Op::Random
+            | Op::Number
+            | Op::Input
             | Op::JumpIfFalse(_)
             | Op::JumpIfTrue(_)
             | Op::JumpOverElse(_) => 1,
@@ -207,7 +204,7 @@ impl Op {
 
     /// Applies the operator to each row of `a` and `b`, and leaves the results in
     /// `a`.
-    fn apply(self, a: &mut [i32], b: &[i32; HEIGHT], pictures: &Pictures) {
+    fn apply(self, a: &mut [i32], b: &[i32; HEIGHT], sources: &Sources) {
         fn each(a: &mut [i32], b: &[i32; HEIGHT], f: impl Fn(i32, i32) -> i32) {
             for (a, &b) in a.iter_mut().zip(b) {
                 *a = f(*a, b);
@@ -250,13 +247,14 @@ impl Op {
             Op::Floor => each(a, b, |a, _| a & !0xffff),
             Op::Sqrt => each(a, b, |a, _| math::sqrt(a)),
             Op::Random => each(a, b, |a, _| (math::hash(a as u32) & 0xffff) as i32),
+            Op::Input => each(a, b, |n, _| sources.inputs.get((n >> 16) as usize).copied().unwrap_or(0)),
             Op::Hypot => each(a, b, math::hypot),
             Op::Atan2 => each(a, b, math::atan2),
             Op::Min => each(a, b, i32::min),
             Op::Max => each(a, b, i32::max),
-            Op::Near => each(a, b, |x, y| neighbours(pictures.last, x, y)),
+            Op::Near => each(a, b, |x, y| neighbours(sources.last, x, y)),
             Op::Last | Op::Name => {
-                let picture = if self == Op::Last { pictures.last } else { pictures.name };
+                let picture = if self == Op::Last { sources.last } else { sources.name };
                 each(a, b, |x, y| nearest(picture, x, y));
             }
             Op::Const(_)
@@ -264,6 +262,7 @@ impl Op {
             | Op::JumpIfFalse(_)
             | Op::JumpIfTrue(_)
             | Op::JumpOverElse(_)
+            | Op::Number
             | Op::Select => {}
         }
     }

@@ -24,7 +24,7 @@ const FRAME_MILLIS: u32 = 20;
 extern "C" fn main() -> ! {
     let mut board = Board::start();
     let mut badge = Badge::new(&mut board);
-    let mut drawn_at = 0;
+    let mut drawn = 0;
     loop {
         board.poll();
         if let Some(connected) = board.link_change() {
@@ -41,9 +41,15 @@ extern "C" fn main() -> ! {
         if let Some(button) = board.button() {
             badge.press(&mut board, button);
         }
-        let now = board.millis();
-        if now.wrapping_sub(drawn_at) >= FRAME_MILLIS {
-            drawn_at = now;
+        let frame = board.millis() / FRAME_MILLIS;
+        if frame != drawn {
+            drawn = frame;
+            // The loop wakes up a few milliseconds late, sometimes more, sometimes
+            // less. With the real time, some steps of a scrolling text would last
+            // only half as long. The middle of the frame is far from the rounding
+            // errors at its edges.
+            board.now = frame * FRAME_MILLIS + FRAME_MILLIS / 2;
+            let now = board.now;
             let (levels, max) = badge.tick(&mut board, now);
             board.show(levels, max);
             board.pair();

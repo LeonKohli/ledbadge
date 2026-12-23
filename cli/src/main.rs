@@ -2,7 +2,7 @@
 
 use badge_core::protocol::{CHUNK, Command, FORMULA_TOO_LONG, Stream, VERSION};
 use badge_core::storage::{Object, crc32};
-use badge_core::{FRAME_BYTES, HEIGHT, WIDTH};
+use badge_core::{FRAME_BYTES, HEIGHT, INPUTS, WIDTH};
 use serialport::{SerialPort, SerialPortType};
 use std::io::{ErrorKind, Read, Write};
 use std::process::ExitCode;
@@ -15,6 +15,9 @@ const USAGE: &str = "\
 badge status             show firmware version, battery and clock
 badge update FILE        install a firmware image
 badge try FORMULA        show a pattern without storing it
+badge input SECONDS      send the numbers from each line of the standard input
+                         to in(0), in(1)... and keep them for SECONDS
+badge say TEXT           show a text once, then go on
 badge press BUTTON       0 top, 1 top long, 2 side, 3 side long, 4 both
 badge screen             print what the badge shows
 badge stream FRAMES      send test frames and measure the frame rate";
@@ -90,7 +93,7 @@ impl Badge {
         let started = Instant::now();
         let begin = [&[Object::Firmware as u8], &(image.len() as u32).to_le_bytes()[..]].concat();
         if self.send(Command::Begin, &begin)?.0 != 0 {
-            return Err("the image is too large".into());
+            return Err("the badge refused it: the battery is too low, or the image is too large".into());
         }
         for (i, piece) in image.chunks(CHUNK).enumerate() {
             let offset = i * CHUNK;
@@ -120,6 +123,17 @@ impl Badge {
             Some(rest) => Err(format!("cannot read the formula from here: {rest}").into()),
             None => Err("the formula is too long".into()),
         }
+    }
+
+    fn input(&mut self, seconds: u8) -> Result<()> {
+        for line in std::io::stdin().lines() {
+            let mut body = vec![seconds];
+            for number in line?.split_whitespace().take(INPUTS) {
+                body.extend(((number.parse::<f64>()? * 65_536.0) as i32).to_le_bytes());
+            }
+            self.request(Command::Input, &body)?;
+        }
+        Ok(())
     }
 
     fn print_screen(&mut self) -> Result<()> {
@@ -181,6 +195,10 @@ fn main() -> Result<ExitCode> {
             println!("{}", wait_for_restart()?.status()?);
         }
         ["try", formula] => Badge::open()?.try_formula(formula)?,
+        ["input", seconds] => Badge::open()?.input(seconds.parse()?)?,
+        ["say", text] => {
+            Badge::open()?.request(Command::Say, text.as_bytes())?;
+        }
         ["press", button] => {
             Badge::open()?.request(Command::Press, &[button.parse()?])?;
         }

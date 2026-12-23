@@ -109,6 +109,11 @@ impl App for Snake {
         if self.is_over {
             return Some(Screen::Snake(Self::new(context)));
         }
+        // The second of two quick turns would replace the first one.
+        if self.turn != 0 {
+            self.moved_at = context.now;
+            self.step(context);
+        }
         self.turn = if press == Press::Side { 1 } else { 3 };
         None
     }
