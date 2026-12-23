@@ -80,7 +80,7 @@ pub type Outgoing = Queue<Message, 6>;
 const MAX_RESPONSES: usize = 2;
 
 pub struct L2cap {
-    gatt: Gatt,
+    pub gatt: Gatt,
     pub pairing: Pairing,
     pub outgoing: Outgoing,
     /// Nothing may be sent while the phone starts to encrypt.
@@ -198,7 +198,7 @@ impl L2cap {
         const IDENTIFIER: u8 = 1;
         const INTERVAL: u16 = 12; // in 1.25 ms
         const LATENCY: u16 = 0;
-        const TIMEOUT: u16 = 400; // in 10 ms
+        const TIMEOUT: u16 = 600; // in 10 ms
         if self.is_paused || self.outgoing.free() <= MAX_RESPONSES {
             return false;
         }

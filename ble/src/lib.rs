@@ -160,6 +160,11 @@ impl Ble {
         has_changed.then_some(is_encrypted)
     }
 
+    /// The charge in percent, for systems that show it.
+    pub fn set_battery_level(&mut self, percent: u8) {
+        self.l2cap.gatt.battery_level = percent;
+    }
+
     /// Six digits, as long as the user has to compare them with the ones on the
     /// phone.
     pub fn pairing_code(&self) -> Option<u32> {

@@ -3,6 +3,7 @@
 
 use crate::l2cap::{CID_ATT, L2CAP_HEADER_LEN, Message};
 use crate::queue::Queue;
+use core::slice;
 
 /// The largest request or response of the badge's own protocol.
 pub const PACKET: usize = 64;
@@ -27,11 +28,13 @@ const RESPONSE_UUID: [u8; 16] = uuid(3);
 /// From Bluetooth's "Assigned Numbers".
 const GENERIC_ACCESS: [u8; 2] = 0x1800_u16.to_le_bytes();
 const GENERIC_ATTRIBUTE: [u8; 2] = 0x1801_u16.to_le_bytes();
+const BATTERY_SERVICE: [u8; 2] = 0x180F_u16.to_le_bytes();
 const PRIMARY_SERVICE: [u8; 2] = 0x2800_u16.to_le_bytes();
 const CHARACTERISTIC: [u8; 2] = 0x2803_u16.to_le_bytes();
 const CLIENT_CHARACTERISTIC_CONFIGURATION: [u8; 2] = 0x2902_u16.to_le_bytes();
 const DEVICE_NAME_UUID: [u8; 2] = 0x2A00_u16.to_le_bytes();
 const SERVICE_CHANGED_UUID: [u8; 2] = 0x2A05_u16.to_le_bytes();
+const BATTERY_LEVEL_UUID: [u8; 2] = 0x2A19_u16.to_le_bytes();
 
 /// Characteristic properties, Core Vol 3 Part G 3.3.1.1.
 const READ: u8 = 0x02;
@@ -62,6 +65,10 @@ const fn variable(uuid: &'static [u8]) -> Attribute {
 /// Service Changed is there because an update of the firmware can change this
 /// table. Phones that are not paired then read it in every connection, and paired
 /// ones when they are told, Core Vol 3 Part G 2.5.2.
+///
+/// Even so, a new attribute has to go to the end. If the handle of Service Changed
+/// itself moves, macOS misses the message and cannot use the badge until it is
+/// paired again.
 const ATTRIBUTES: &[Attribute] = &[
     constant(&PRIMARY_SERVICE, &GENERIC_ACCESS),
     constant(&CHARACTERISTIC, &declaration::<5>(READ, 3, &DEVICE_NAME_UUID)),
@@ -76,6 +83,9 @@ const ATTRIBUTES: &[Attribute] = &[
     constant(&CHARACTERISTIC, &declaration::<19>(NOTIFY, RESPONSE, &RESPONSE_UUID)),
     variable(&RESPONSE_UUID),
     variable(&CLIENT_CHARACTERISTIC_CONFIGURATION),
+    constant(&PRIMARY_SERVICE, &BATTERY_SERVICE),
+    constant(&CHARACTERISTIC, &declaration::<5>(READ, BATTERY_LEVEL, &BATTERY_LEVEL_UUID)),
+    variable(&BATTERY_LEVEL_UUID),
 ];
 
 /// Changes with the table (32-bit FNV-1a).
@@ -108,6 +118,7 @@ const SERVICE_CHANGED_CONFIGURATION: u16 = 7;
 const REQUEST: u16 = 10;
 const RESPONSE: u16 = 12;
 const RESPONSE_CONFIGURATION: u16 = 13;
+const BATTERY_LEVEL: u16 = 16;
 
 /// The value of a characteristic declaration, Core Vol 3 Part G 3.3.1.
 const fn declaration<const N: usize>(properties: u8, value_handle: u16, uuid: &[u8]) -> [u8; N] {
@@ -163,6 +174,8 @@ pub struct Gatt {
     requests: Queue<[u8; PACKET], 5>,
     att_mtu: usize,
     pub is_encrypted: bool,
+    /// Charge in percent.
+    pub battery_level: u8,
     service_changed_configuration: [u8; 2],
     response_configuration: [u8; 2],
 }
@@ -173,6 +186,7 @@ impl Gatt {
             requests: Queue::new([0; PACKET]),
             att_mtu: DEFAULT_ATT_MTU,
             is_encrypted: false,
+            battery_level: 0,
             service_changed_configuration: [0; 2],
             response_configuration: [0; 2],
         }
@@ -269,7 +283,8 @@ impl Gatt {
     fn read(&self, parameters: &[u8], offset: u16, response: &mut Message) -> Result<(), Error> {
         let handle = word(parameters, 0)?;
         let value = match handle {
-            SERVICE_CHANGED_CONFIGURATION => &self.service_changed_configuration,
+            BATTERY_LEVEL => slice::from_ref(&self.battery_level),
+            SERVICE_CHANGED_CONFIGURATION => &self.service_changed_configuration[..],
             RESPONSE_CONFIGURATION => &self.response_configuration,
             _ => attribute(handle)?.value.ok_or((handle, ErrorCode::ReadNotPermitted))?,
         };

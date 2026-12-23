@@ -5,8 +5,9 @@ use crate::radio::{ADVERTISING_CHANNELS, Channel, MARGIN, MILLISECOND, Radio, T_
 
 /// While the user waits for a new phone to find the badge.
 const FAST_INTERVAL: u32 = 100 * MILLISECOND;
-/// One of the intervals that Apple recommends for devices that wait all day.
-const SLOW_INTERVAL: u32 = 1022 * MILLISECOND;
+/// One of the intervals that Apple recommends. Longer ones save little next to the
+/// LEDs, but a computer then takes several seconds to find the badge.
+const SLOW_INTERVAL: u32 = 211 * MILLISECOND;
 
 /// PDU types, the lower four bits of the header, Core Vol 6 Part B 2.3.
 const ADV_IND: u8 = 0;

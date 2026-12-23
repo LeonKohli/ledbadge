@@ -625,7 +625,7 @@ fn a_phone_finds_the_service_and_its_characteristics() {
     assert_eq!(services, [0x11, 6, 1, 0, 3, 0, 0x00, 0x18, 4, 0, 7, 0, 0x01, 0x18]);
     let services = phone.ask(&mut badge, &[0x10, 8, 0, 0xFF, 0xFF, 0x00, 0x28]);
     assert_eq!(services, [&[0x11, 20, 8, 0, 13, 0], &uuid(1)[..]].concat());
-    assert_eq!(phone.ask(&mut badge, &[0x10, 14, 0, 0xFF, 0xFF, 0x00, 0x28]), [1, 0x10, 14, 0, 0x0A]);
+    assert_eq!(phone.ask(&mut badge, &[0x10, 17, 0, 0xFF, 0xFF, 0x00, 0x28]), [1, 0x10, 17, 0, 0x0A]);
     let found = phone.ask(&mut badge, &[&[6], &all[..], &[0x00, 0x28], &uuid(1)].concat());
     assert_eq!(found, [7, 8, 0, 13, 0]);
 
@@ -634,6 +634,13 @@ fn a_phone_finds_the_service_and_its_characteristics() {
     assert_eq!(characteristics, expected);
     assert_eq!(phone.ask(&mut badge, &[4, 13, 0, 13, 0]), [5, 1, 13, 0, 0x02, 0x29]);
     assert_eq!(phone.ask(&mut badge, &[0x0A, 3, 0]), b"\x0bledbadge");
+
+    let services = phone.ask(&mut badge, &[0x10, 14, 0, 0xFF, 0xFF, 0x00, 0x28]);
+    assert_eq!(services, [0x11, 6, 14, 0, 16, 0, 0x0F, 0x18]);
+    let characteristics = phone.ask(&mut badge, &[8, 14, 0, 16, 0, 0x03, 0x28]);
+    assert_eq!(characteristics, [9, 7, 15, 0, 0x02, 16, 0, 0x19, 0x2A]);
+    badge.ble.set_battery_level(73);
+    assert_eq!(phone.ask(&mut badge, &[0x0A, 16, 0]), [0x0B, 73]);
 
     // Service Changed, whose indications the phone turns on.
     let characteristics = phone.ask(&mut badge, &[8, 4, 0, 7, 0, 0x03, 0x28]);
@@ -757,6 +764,32 @@ fn a_paired_phone_is_recognized_and_no_other_can_connect() {
     // It is still subscribed.
     badge.ble.send(&[43]);
     assert_eq!(phone.next_from(&mut badge, 4), [0x1B, 12, 0, 43]);
+}
+
+#[test]
+fn a_paired_phone_with_an_old_table_is_told_to_read_it_again() {
+    let (mut badge, _, bond) = paired(0);
+    let mut stored = badge.ble.changed_bonds().unwrap();
+    // The first byte that tells which table the phone knows, see `Bonds::to_bytes`.
+    stored[16 + 39] ^= 1;
+
+    let mut badge = Badge::new(Mode::Off);
+    badge.ble.restore(&mut badge.air, UNIQUE, Some(&stored));
+    badge.ble.set_mode(&mut badge.air, Mode::Paired);
+    let mut phone = Phone::connect_as(&mut badge, phone_address(2), 0).unwrap();
+    phone.start_encryption(&mut badge, bond.long_term_key);
+    assert_eq!(phone.next_from(&mut badge, 4), [0x1D, 6, 0, 1, 0, 0xFF, 0xFF]);
+    phone.send(&[0x1E]);
+    phone.hold_events(&mut badge, 3);
+
+    // It only has to be told once.
+    let stored = badge.ble.changed_bonds().unwrap();
+    let mut badge = Badge::new(Mode::Off);
+    badge.ble.restore(&mut badge.air, UNIQUE, Some(&stored));
+    badge.ble.set_mode(&mut badge.air, Mode::Paired);
+    let mut phone = Phone::connect_as(&mut badge, phone_address(3), 0).unwrap();
+    phone.hold_events(&mut badge, 5);
+    assert!(phone.messages.is_empty());
 }
 
 #[test]
