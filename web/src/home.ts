@@ -15,10 +15,11 @@ import { showPage } from "./tiles.ts";
 import { editPattern } from "./view-effects.ts";
 
 const EYES: Showing = { app: MenuEntry.Eyes };
+const NAME: Showing = { name: true };
 
 /** What the large display shows on the front page: the eyes of the creature until it has a name to wear. */
 export function showingAtHome(): Showing {
-  return hasOwnName() ? { name: true } : EYES;
+  return hasOwnName() ? NAME : EYES;
 }
 
 const firstName = byId("first-name", HTMLInputElement);
@@ -96,7 +97,7 @@ function initDemos(patterns: readonly string[]): void {
   const effect = (title: string): number => effects.find((other) => other.title === title)?.scene ?? 0;
   const showAlone = (what: Showing) => async (badge: BadgeClient) => {
     await badge.setTime(new Date());
-    await badge.setSettings(3, 0);
+    await badge.setSettings({ brightness: 3, backdrop: 0 });
     await showOnBadge(badge, what);
   };
   const flip = { motion: 0, entrance: 3 };

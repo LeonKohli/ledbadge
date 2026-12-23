@@ -51,6 +51,6 @@ export async function showPage(badge: BadgeClient, page: Page, scene: Scene | nu
   if (scene === FILM && film) await badge.store(StoredObject.Film, film.bytes);
   if (isPattern) await badge.store(StoredObject.Patterns, new TextEncoder().encode(scene));
   // This badge has only the one pattern, whose number is 1.
-  await badge.setSettings(3, isPattern ? 1 : (scene ?? 0));
+  await badge.setSettings({ brightness: 3, backdrop: isPattern ? 1 : (scene ?? 0) });
   await badge.store(StoredObject.Name, encodeName([page]));
 }

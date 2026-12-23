@@ -1,3 +1,4 @@
+import { say } from "./device.ts";
 import { button, choice, h, toast } from "./dom.ts";
 import { drawingEditor, stopDrawing } from "./drawing.ts";
 import { type Leds, still } from "./leds.ts";
@@ -14,7 +15,7 @@ import {
   pictureOf,
 } from "./name.ts";
 import { PIXELS, WIDTH } from "./panel.ts";
-import { describeError } from "./protocol.ts";
+import { describeError, RefusedError } from "./protocol.ts";
 import { change, changePage, notifyChange, state } from "./state.ts";
 import { type Option, showPage, tileList } from "./tiles.ts";
 
@@ -151,8 +152,13 @@ export function nameView(panel: Leds): HTMLElement {
     }
     actions.append(
       button("Replace with text", "", () => {
+        const { pages } = state;
         changePage(currentIndex, { picture: null });
         render();
+        toast("Drawing deleted", () => {
+          change({ pages });
+          render();
+        });
       }),
     );
     return actions;
@@ -244,10 +250,33 @@ export function nameView(panel: Leds): HTMLElement {
     view.replaceChildren(...(hasSeveral ? [pageList(), editor()] : [editor(), pageList()]));
     if (isDrawing) return;
     if (hasSeveral) view.append(timing());
-    view.append(...look());
+    view.append(...look(), messageForm(panel));
   };
   render();
   return view;
+}
+
+/** Shows a text once in between, without changing the name. */
+function messageForm(panel: Leds): HTMLElement {
+  const input = h("input", {
+    maxLength: 60,
+    autocomplete: "off",
+    enterKeyHint: "send",
+    placeholder: "Coffee?",
+    ariaLabel: "Message",
+  });
+  const form = h("form", { className: "message" }, input, h("button", { type: "submit" }, "Show once"));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    void panel.badge.say(text);
+    say(text).catch((error: unknown) => {
+      // The status line tells when the connection is lost.
+      if (error instanceof RefusedError) toast("Update your badge to show messages.");
+    });
+  });
+  const note = "The badge shows it once and then goes on.";
+  return h("section", {}, h("h2", {}, "Message"), h("p", { className: "note" }, note), form);
 }
 
 /** Says that the pages are too long for the badge, or nothing. */

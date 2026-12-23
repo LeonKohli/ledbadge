@@ -14,6 +14,10 @@ const hasBluetooth = "bluetooth" in navigator;
 /** Chrome on Android has the serial API too, but does not list the badge on most phones. */
 const hasSerial = "serial" in navigator && !(hasBluetooth && /Android/.test(navigator.userAgent));
 
+/** There, Chrome cannot show the digits by itself. */
+const needsSystemPairing =
+  /Windows|X11|Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+
 class DialogClosedError extends Error {}
 
 /** Rejects the question that is open in the dialog, if there is one. */
@@ -61,7 +65,9 @@ export function openConnect(problem = ""): void {
           h(
             "p",
             { className: "note" },
-            "A badge that is paired with this device connects without these steps.",
+            needsSystemPairing
+              ? "On Windows and Linux, pair a new badge in the Bluetooth settings of the system first, while “Phone” is open on it. If Windows does not list it, choose “Show all devices”. After that, connect here."
+              : "A badge that is paired with this device connects without these steps.",
           ),
         ]
       : [h("p", {}, "Plug in the badge with a USB-C cable.")]),
@@ -224,6 +230,13 @@ function showPairing(): void {
   );
 }
 
+function describeFailure(by: "bluetooth" | "usb", error: unknown): string {
+  if (!(error instanceof DOMException)) return `${describeError(error)}. Try again.`;
+  return by === "bluetooth"
+    ? "The badge did not connect. Open “Phone” on it and try again. If that does not help, remove “ledbadge” in the Bluetooth settings of this device."
+    : "The badge did not connect. Another tab or program may be using it. On Linux, your user needs access to serial ports.";
+}
+
 async function search(by: "bluetooth" | "usb"): Promise<void> {
   disconnect();
   try {
@@ -231,21 +244,19 @@ async function search(by: "bluetooth" | "usb"): Promise<void> {
     if (!transport) {
       openConnect(
         by === "bluetooth"
-          ? "No badge chosen. If the list was empty, check that Bluetooth is on and that the browser may look for nearby devices."
+          ? "No badge chosen. If the list was empty, open “Phone” on the badge. “Off” there means that its Bluetooth is off: press the side button. “In use” means that another device is connected to it. Also check that Bluetooth is on here and that the browser may look for nearby devices."
           : "No badge chosen. If the list was empty, try another cable. Some cables only charge.",
       );
       return;
     }
-    showStep("Connecting", h("p", {}, "Waiting for the badge."));
+    if (dialog.open) showStep("Connecting", h("p", {}, "Waiting for the badge."));
     await connect(transport, questions, true);
     reportConnected();
   } catch (error) {
     if (error instanceof DialogClosedError) return;
-    openConnect(
-      by === "bluetooth" && error instanceof DOMException
-        ? "The badge did not connect. Open “Phone” on it and try again. If that does not help, remove “ledbadge” in the Bluetooth settings of this device."
-        : `${describeError(error)}. Try again.`,
-    );
+    const problem = describeFailure(by, error);
+    if (dialog.open) openConnect(problem);
+    else toast(problem);
   }
 }
 

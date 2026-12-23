@@ -1,8 +1,7 @@
 /**
  * Brings a badge to the user's state. A `Sync` compares the content that the
  * badge should have with what is known to be on it, and sends the difference.
- * It reads a badge only once, when it connects. What the buttons of the badge
- * change after that is noticed at the next connection.
+ * What the buttons of the badge change is read in device.ts.
  */
 
 import { film, filmId } from "./film.ts";
@@ -55,7 +54,7 @@ export function desiredContent(pages: readonly Page[] = state.pages): Content {
   };
 }
 
-function encodeIfFits(pages: readonly Page[]): Uint8Array | null {
+export function encodeIfFits(pages: readonly Page[]): Uint8Array | null {
   try {
     return encodeName(pages);
   } catch {
@@ -166,9 +165,9 @@ export class Sync {
   }
 
   /**
-   * An upload empties the object on the badge until it is complete. Each one
-   * is therefore unknown from the first packet to the last. The badge also
-   * shows an object as soon as it is complete.
+   * A broken upload can leave the object on the badge empty. Each one is
+   * therefore unknown from the first packet to the last. The badge also shows an
+   * object as soon as it is complete.
    */
   async #send(desired: Content): Promise<void> {
     const known = this.#known;
@@ -177,7 +176,7 @@ export class Sync {
       delete known.name;
       await this.#badge.store(StoredObject.Name, desired.name);
       known.name = desired.name;
-      known.showing = { name: true };
+      known.showing = "name" in desired.showing ? desired.showing : { name: true };
     }
     if (desired.film && filmId(desired.film.length, desired.film) !== known.film) {
       if (!(await this.#sendFilm(desired.film))) return;
@@ -192,11 +191,17 @@ export class Sync {
     }
     if (desired.brightness !== known.brightness || desired.backdrop !== known.backdrop) {
       this.#onProgress("waiting");
-      await this.#badge.setSettings(desired.brightness, desired.backdrop);
-      known.brightness = desired.brightness;
-      known.backdrop = desired.backdrop;
+      const { brightness, backdrop } = desired;
+      // Only what the user changed, because a button may have changed the other.
+      await this.#badge.setSettings({
+        ...(brightness !== known.brightness && { brightness }),
+        ...(backdrop !== known.backdrop && { backdrop }),
+      });
+      Object.assign(known, { brightness, backdrop });
     }
-    if (JSON.stringify(desired.showing) !== JSON.stringify(known.showing)) {
+    // Compared by identity: choosing the same again brings it back after a button
+    // of the badge left it.
+    if (desired.showing !== known.showing) {
       await showOnBadge(this.#badge, desired.showing);
       known.showing = desired.showing;
     }

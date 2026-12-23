@@ -3,13 +3,13 @@
  * `show`, which save it and call the listeners. Two of them bring a badge to
  * the new state with a `Sync`: the simulated one of the large display
  * (main.ts), and the connected one (device.ts). Besides these, views talk to
- * the connected badge only to draw live, steer Snake, copy its display or update
- * the firmware.
+ * the connected badge only to draw live, show a message, steer an app, copy its
+ * display or update the firmware.
  */
 
 import { DEFAULT_PAGE, type Page, parsePage, pictureOf } from "./name.ts";
 import { MAX_PATTERNS_BYTES } from "./protocol.ts";
-import { FILM, isEffect, type Scene } from "./scenes.ts";
+import { hasFixedNumber, type Scene } from "./scenes.ts";
 import { load, save } from "./storage.ts";
 
 /** What the badge shows: the name, an app by its `MenuEntry`, an effect or the film, or a pattern. */
@@ -82,8 +82,7 @@ export function restore(builtInPatterns: string[]): void {
   const patterns = Array.isArray(saved.patterns)
     ? saved.patterns.filter((line) => typeof line === "string")
     : builtInPatterns;
-  const isScene =
-    isEffect(backdrop) || backdrop === FILM || (typeof backdrop === "string" && patterns.includes(backdrop));
+  const isScene = hasFixedNumber(backdrop) || (typeof backdrop === "string" && patterns.includes(backdrop));
   state = {
     pages: pages.length > 0 ? pages : [DEFAULT_PAGE],
     patterns,
@@ -104,6 +103,11 @@ export function splitPattern(line: string): { title: string; formula: string } {
 
 export function patternTitle(line: string): string {
   return splitPattern(line).title || "Untitled";
+}
+
+/** Whether a pattern reacts to something, see core/src/pattern.rs. It can only do that on its own. */
+export function isApp(line: string): boolean {
+  return /\b([abp]|in)\b/.test(splitPattern(line).formula);
 }
 
 export function patternsFit(patterns: readonly string[]): boolean {

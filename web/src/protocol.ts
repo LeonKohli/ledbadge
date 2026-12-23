@@ -19,6 +19,7 @@ export const Command = {
   Try: 11,
   Show: 12,
   Open: 13,
+  Say: 15,
 } as const;
 type Command = (typeof Command)[keyof typeof Command];
 
@@ -39,6 +40,8 @@ export const MAX_PATTERNS_BYTES = 0x1000 - 8;
 export const MAX_FILM_BYTES = 0x28000 - 8;
 /** `MAX_SOURCE_BYTES` in core/src/pattern.rs: a pattern line, title included. */
 export const MAX_FORMULA_BYTES = 160;
+
+const MAX_MESSAGE_BYTES = 61;
 
 /** Object data per packet. */
 const CHUNK = 56;
@@ -162,10 +165,11 @@ export class BadgeClient {
     return { brightness, backdrop };
   }
 
-  /** The other bytes belong to the badge, such as the Snake record, and stay as they are. */
-  async setSettings(brightness: number, backdrop: number): Promise<void> {
+  /** What is left out stays as it is on the badge, and so do the bytes that belong to it, such as the Snake record. */
+  async setSettings({ brightness, backdrop }: { brightness?: number; backdrop?: number }): Promise<void> {
     const settings = await this.request(Command.GetSettings);
-    settings.set([brightness, backdrop]);
+    if (brightness !== undefined) settings[0] = brightness;
+    if (backdrop !== undefined) settings[1] = backdrop;
     await this.request(Command.SetSettings, settings);
   }
 
@@ -196,6 +200,13 @@ export class BadgeClient {
       if (parts.length >= this.#transport.window) await parts.shift();
     }
     await Promise.all(parts);
+  }
+
+  /** Shows a text once, then goes on with what was there. Cuts off what does not fit in a packet. */
+  async say(text: string): Promise<void> {
+    const bytes = new Uint8Array(MAX_MESSAGE_BYTES);
+    const { written } = new TextEncoder().encodeInto(text, bytes);
+    await this.request(Command.Say, bytes.subarray(0, written));
   }
 
   async read(object: StoredObject): Promise<Uint8Array<ArrayBuffer>> {

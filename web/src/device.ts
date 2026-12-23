@@ -2,25 +2,35 @@
  * The connection to the user's badge.
  *
  * The app sets the clock, reads what the badge stores, and merges it: Without content of their own, the user gets what is on
- * the badge. Two different names lead to a question, patterns come from both
- * sides (baseline.ts), and with the same name on both sides, settings that were
- * changed with the buttons win. From then on a `Sync` sends all changes.
+ * the badge. If the name was changed elsewhere, there is a question. Patterns come
+ * from both sides (baseline.ts), and settings that were changed with the buttons
+ * win. From then on a `Sync` sends all changes, and the app follows the buttons.
  *
  * When a Bluetooth link breaks, the app connects again and sends what is
  * missing. The user can keep editing meanwhile.
  */
 
-import { mergePatterns, saveBaseline, settingsChanged } from "./baseline.ts";
+import { isKnownName, mergePatterns, saveBaseline, settingsChanged } from "./baseline.ts";
 import { film, filmId, setFilm } from "./film.ts";
 import { decodeName } from "./name.ts";
 import { BadgeClient, type Button, type Hello, StoredObject, type Transport } from "./protocol.ts";
 import { FILM, sceneOf } from "./scenes.ts";
 import { change, hasOwnName, hasUserContent, onChange, show, showing, state } from "./state.ts";
-import { desiredContent, isSame, type Known, type Progress, readStored, type Stored, Sync } from "./sync.ts";
+import {
+  desiredContent,
+  encodeIfFits,
+  isSame,
+  type Known,
+  type Progress,
+  readStored,
+  type Stored,
+  Sync,
+} from "./sync.ts";
 
 export type Connection =
   | { kind: "none" }
-  | { kind: "lost" }
+  /** `retry` is missing where only the user can choose the badge again. */
+  | { kind: "lost"; retry?: () => void }
   /** The link broke, and the app tries to connect again. */
   | { kind: "reconnecting" }
   | { kind: "connected"; hello: Hello; progress: Progress };
@@ -44,6 +54,8 @@ interface Session {
 const SYNC_DELAY_MILLIS = 700;
 const RECONNECT_PAUSE_MILLIS = 1000;
 const RECONNECT_MILLIS = 120_000;
+/** How often the app looks what the buttons have changed. */
+const FOLLOW_MILLIS = 2000;
 const CONNECTION_LOST = "The connection was lost";
 
 export let connection: Connection = { kind: "none" };
@@ -90,38 +102,90 @@ async function mergeStored(stored: Stored, ask: Questions): Promise<void> {
   const lines = stored.patterns.split("\n").filter((line) => line !== "");
   const patterns = hasUserContent ? mergePatterns(lines) : lines;
   const hasName = (stored.name[0] ?? 0) > 0;
-  const hasSameName = isSame(stored.name, desiredContent().name);
+  // Another device may have drawn the same text a little differently.
+  const drawnHere = encodeIfFits(decodeName(stored.name));
+  const desired = desiredContent().name;
+  const isDrawnAlike = drawnHere !== null && isSame(drawnHere, desired);
+  // Version 1.1.0 stored the name without its texts, which come last. The sync adds them.
+  const lacksTexts = hasName && isSame(stored.name, desired?.subarray(0, stored.name.length));
+  const hasSameName = isDrawnAlike || lacksTexts;
+  if (isDrawnAlike) stored.name = drawnHere;
+  const isOutdated = isKnownName(stored.name);
   const isNamed = hasOwnName();
-  const usesName = hasName && !hasSameName && (!isNamed || (await ask.useNameFromBadge(stored.name)));
+  const usesName =
+    hasName && !hasSameName && !isOutdated && (!isNamed || (await ask.useNameFromBadge(stored.name)));
   const pages = usesName ? decodeName(stored.name) : state.pages;
   // Someone who chose an effect or a film but no name yet keeps their choice.
-  const usesSettings = usesName ? isNamed || !hasUserContent : hasSameName && settingsChanged(stored);
+  const usesSettings = usesName
+    ? isNamed || !hasUserContent
+    : (hasSameName || isOutdated) && settingsChanged(stored);
   if (!usesSettings) {
     change({ pages, patterns });
     return;
   }
-  // The app does not read the film from the badge. If it kept its own, the
-  // sync would replace the one on the badge.
-  if (stored.backdrop === FILM && film && filmId(film.bytes.length, film.bytes) !== stored.film) {
-    setFilm(null);
-  }
+  releaseFilm(stored);
   const { brightness, backdrop } = stored;
   change({ pages, patterns, brightness, backdrop: sceneOf(backdrop, lines) });
+}
+
+/**
+ * The app does not read the film from the badge. If it kept its own, the sync would
+ * replace the one on the badge.
+ */
+function releaseFilm(onBadge: Known): void {
+  if (onBadge.backdrop === FILM && film && filmId(film.bytes.length, film.bytes) !== onBadge.film) {
+    setFilm(null);
+  }
+}
+
+const followers = new Set<() => void>();
+
+/** Calls `listener` after the buttons of the connected badge have changed the settings. */
+export function onBadgeButtons(listener: () => void): void {
+  followers.add(listener);
+}
+
+/** Takes over what the buttons change, and keeps the battery charge up to date. */
+async function follow(session: Session): Promise<void> {
+  const { badge, known } = session;
+  const isActive = (): boolean => active?.session === session;
+  while (isActive()) {
+    await new Promise((resolve) => setTimeout(resolve, FOLLOW_MILLIS));
+    const { brightness, backdrop } = known;
+    // While the user changes something here, an answer may already be outdated.
+    const isSettled = (): boolean => {
+      const desired = desiredContent();
+      const isSynced = desired.brightness === known.brightness && desired.backdrop === known.backdrop;
+      return isActive() && isSynced && known.brightness === brightness && known.backdrop === backdrop;
+    };
+    if (!isSettled()) continue;
+    const answers = await Promise.all([badge.hello(), badge.settings()]).catch(() => null);
+    if (!answers || !isSettled() || connection.kind !== "connected") continue;
+    const [hello, settings] = answers;
+    session.hello = hello;
+    if (hello.percent !== connection.hello.percent) setConnection({ ...connection, hello });
+    if (settings.brightness === brightness && settings.backdrop === backdrop) continue;
+    Object.assign(known, settings);
+    releaseFilm(known);
+    change({ ...settings, backdrop: sceneOf(settings.backdrop, state.patterns) });
+    for (const listener of followers) listener();
+  }
 }
 
 function startSession(session: Session): void {
   // Two connections can be in the making at once, by cable and by Bluetooth.
   active?.session.badge.close();
   endSession();
-  const { badge, hello, known } = session;
+  const { badge, known } = session;
   const report = (progress: Progress): void => {
     if (progress === "done") saveBaseline(known);
-    setConnection({ kind: "connected", hello, progress });
+    setConnection({ kind: "connected", hello: session.hello, progress });
   };
   const sync = new Sync(badge, known, desiredContent, SYNC_DELAY_MILLIS, report);
   active = { session, sync };
   report("waiting");
   sync.push();
+  void follow(session);
 }
 
 function endSession(): void {
@@ -184,12 +248,18 @@ async function reconnect(session: Session): Promise<void> {
       badge.close();
     }
   }
-  if (isWanted()) setConnection({ kind: "lost" });
+  if (!isWanted()) return;
+  setConnection({ kind: "lost", ...(transport.reopen && { retry: () => void reconnect(session) }) });
 }
 
 /** Presses a button of the connected badge, if there is one. */
 export async function press(button: Button): Promise<void> {
   await active?.session.badge.press(button);
+}
+
+/** Shows a text once on the connected badge, if there is one. */
+export async function say(text: string): Promise<void> {
+  await active?.session.badge.say(text);
 }
 
 /** The levels on the display of the connected badge, null if there is none. */
@@ -224,7 +294,8 @@ export async function install(image: Uint8Array, onProgress: (share: number) => 
   const { session } = active;
   await session.badge.store(StoredObject.Firmware, image, onProgress);
   disconnect();
-  session.known.showing = { name: true };
+  // An older firmware starts with the name.
+  delete session.known.showing;
   // Over USB, the browser reports the badge when it is back.
   if (session.transport.reopen) void reconnect(session);
 }

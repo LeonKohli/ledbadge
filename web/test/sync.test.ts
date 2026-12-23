@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { connect, connection, disconnect, onConnection, type Questions } from "../src/device.ts";
 import { decodeName, encodeName } from "../src/name.ts";
-import { BadgeClient, Command, StoredObject } from "../src/protocol.ts";
+import { BadgeClient, Button, Command, StoredObject } from "../src/protocol.ts";
 import { Simulator } from "../src/simulator.ts";
 import { change, state } from "../src/state.ts";
 import { type Content, desiredContent, type Known, type Progress, Sync } from "../src/sync.ts";
@@ -51,24 +51,63 @@ test("after a broken upload the next sync sends the name again", async () => {
   expect(await widthsOn(new BadgeClient(simulator))).toEqual([40]);
 });
 
+test("choosing the same effect again brings it back after a button left it", async () => {
+  const { badge, simulator } = newBadge();
+  const known: Known = {};
+  const everyPixel = { ...desiredContent([picturePage(1, 15)]), showing: { pattern: "1" } };
+  await syncOnce(badge, known, everyPixel);
+  await badge.press(Button.TopLong);
+  await syncOnce(badge, known, { ...everyPixel, showing: { pattern: "1" } });
+  expect(simulator.frame(20).every((light) => light > 0)).toBe(true);
+});
+
+test("a new brightness keeps the effect that a button chose", async () => {
+  const { badge } = newBadge();
+  const known: Known = {};
+  const content = { ...desiredContent([picturePage(1, 15)]), brightness: 2, backdrop: 0 };
+  await syncOnce(badge, known, content);
+  await badge.press(Button.Side);
+  const { backdrop } = await badge.settings();
+  expect(backdrop).not.toBe(0);
+  await syncOnce(badge, known, { ...content, brightness: 1 });
+  expect(await badge.settings()).toEqual({ brightness: 1, backdrop });
+});
+
+const questions: Questions = {
+  useNameFromBadge: () => Promise.reject(new Error("There is nothing to ask")),
+};
+/** Resolves when the app has sent everything. */
+const synced = (): Promise<void> =>
+  new Promise((resolve) => {
+    const stop = onConnection(() => {
+      if (connection.kind !== "connected" || connection.progress !== "done") return;
+      stop();
+      resolve();
+    });
+  });
+
+test("a name that was edited without the badge replaces the old one without a question", async () => {
+  const simulator = new Simulator();
+  change({ pages: [picturePage(4, 15)] });
+  let isDone = synced();
+  await connect(simulator, questions, false);
+  await isDone;
+  disconnect();
+
+  change({ pages: [picturePage(6, 15)] });
+  isDone = synced();
+  await connect(simulator, questions, false);
+  await isDone;
+  disconnect();
+  expect(await widthsOn(new BadgeClient(simulator))).toEqual([6]);
+});
+
 test("a pattern that was changed just before the connection ended does not come back", async () => {
   const pages = [picturePage(4, 15)];
   const { badge, simulator } = newBadge();
   await badge.store(StoredObject.Name, encodeName(pages));
   await badge.store(StoredObject.Patterns, new TextEncoder().encode("Old: x"));
   change({ pages, patterns: ["Old: x"] });
-  const questions: Questions = {
-    useNameFromBadge: () => Promise.reject(new Error("The names are the same")),
-  };
-  const synced = (): Promise<void> =>
-    new Promise((resolve) => {
-      const stop = onConnection(() => {
-        if (connection.kind !== "connected" || connection.progress !== "done") return;
-        stop();
-        resolve();
-      });
-    });
-
   let isDone = synced();
   await connect(simulator, questions, false);
   await isDone;

@@ -75,7 +75,7 @@ export class Usb implements Transport {
       // The cable was unplugged.
     }
     this.#reader.releaseLock();
-    await this.#writer.abort().catch(none);
+    await this.#writer.abort(new Error("The connection was lost")).catch(none);
     this.#writer.releaseLock();
     await this.#port.close().catch(none);
     this.onClose();
@@ -147,8 +147,8 @@ export class Bluetooth implements Transport {
       await answers.startNotifications();
       return new Bluetooth(device, requests, answers, openCount);
     } catch (error) {
-      // A badge that stays connected cannot be found again.
-      device.gatt.disconnect();
+      // A badge that stays connected cannot be found again. A newer attempt goes on.
+      if (Bluetooth.#openCounts.get(device) === openCount) device.gatt.disconnect();
       throw error;
     }
   }

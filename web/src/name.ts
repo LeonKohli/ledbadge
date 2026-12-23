@@ -208,14 +208,27 @@ export function encodeName(pages: readonly Page[]): Uint8Array {
     }
   }
   if (bytes.length > MAX_NAME_BYTES) throw new Error("The text is too long for the badge. Shorten a page");
-  return Uint8Array.from(bytes);
+  const texts = shown.map(({ page }) => (page.picture ? null : { text: page.text, font: page.font }));
+  const withTexts = [...bytes, ...new TextEncoder().encode(JSON.stringify(texts))];
+  return Uint8Array.from(withTexts.length > MAX_NAME_BYTES ? bytes : withTexts);
 }
 
-/** The pages on a badge. They hold pictures only, because the badge does not know the text. */
+/** The texts behind the pictures. The badge ignores them, but another browser can edit them. */
+function decodeTexts(bytes: Uint8Array): unknown[] {
+  try {
+    const texts: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return Array.isArray(texts) ? texts : [];
+  } catch {
+    // An older version of the app stored the name.
+    return [];
+  }
+}
+
+/** The pages on a badge. Without their texts they hold only the pictures. */
 export function decodeName(bytes: Uint8Array): Page[] {
   const count = bytes[0] ?? 0;
   let at = 1 + count * 4;
-  return Array.from({ length: count }, (_, i) => {
+  const pages = Array.from({ length: count }, (_, i) => {
     const [low = 0, high = 0, look = 0, seconds = 5] = bytes.subarray(1 + i * 4);
     const width = low | (high << 8);
     const levels: number[] = [];
@@ -230,5 +243,11 @@ export function decodeName(bytes: Uint8Array): Page[] {
       entrance: look >> 4,
       seconds,
     };
+  });
+  const texts = decodeTexts(bytes.subarray(at));
+  return pages.map((page, i) => {
+    const text = texts[i];
+    if (typeof text !== "object" || text === null) return page;
+    return parsePage({ ...page, ...text, picture: null }) ?? page;
   });
 }

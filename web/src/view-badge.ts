@@ -2,7 +2,7 @@ import firmware from "../firmware.bin" with { type: "file" };
 import { openConnect } from "./connect.ts";
 import { connection, disconnect, install, onConnection } from "./device.ts";
 import { button, choice, h } from "./dom.ts";
-import { describeError, isNewer } from "./protocol.ts";
+import { describeError, isNewer, RefusedError } from "./protocol.ts";
 import { change, state } from "./state.ts";
 
 const BRIGHTNESSES = ["Low", "Medium", "High", "Full"];
@@ -27,8 +27,13 @@ export function badgeView(bundled: string): HTMLElement {
   const section = h("section");
   let shown = "";
   const refresh = (): void => {
-    const version = connection.kind === "connected" ? connection.hello.version : "";
-    const next = [connection.kind, version, typeof update === "number" ? "uploading" : update].join();
+    const { version = "", percent = 0 } = connection.kind === "connected" ? connection.hello : {};
+    const next = [
+      connection.kind,
+      version,
+      percent,
+      typeof update === "number" ? "uploading" : update,
+    ].join();
     const bar = section.querySelector("progress");
     if (bar && typeof update === "number") bar.value = update;
     // A button that is replaced between press and release gets no click, so
@@ -99,13 +104,15 @@ function firmwareSection(bundled: string, refresh: () => void): HTMLElement[] {
         h(
           "p",
           {},
-          `The badge has version ${version}. The update takes about half a minute and keeps your content.`,
+          `Battery at ${percent} %. The badge has version ${version}. The update takes about half a minute and keeps your content.`,
         ),
         actions(button(`Update to ${bundled}`, "primary", () => void uploadFirmware(refresh))),
       ]
     : [h("p", {}, `Battery at ${percent} %. Version ${version} is up to date.`)];
   if (update instanceof Error && isNewer(bundled, version)) {
-    const problem = `${describeError(update)}. The badge still runs version ${version}.`;
+    const reason =
+      update instanceof RefusedError ? "The badge refused it. Charge it first" : describeError(update);
+    const problem = `${reason}. The badge still runs version ${version}.`;
     content.push(h("p", { className: "problem", role: "alert" }, problem));
   }
   return [title, ...content, actions(button("Disconnect", "quiet", disconnect))];

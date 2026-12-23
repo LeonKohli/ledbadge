@@ -4,9 +4,10 @@ import { film } from "./film.ts";
 import { type Leds, toLight } from "./leds.ts";
 import { DEFAULT_PAGE, encodeName } from "./name.ts";
 import { Button, type FormulaError, MAX_FORMULA_BYTES, MenuEntry, StoredObject } from "./protocol.ts";
-import { effects, FILM, type Scene } from "./scenes.ts";
+import { ALL_IN_TURN, effects, FILM, type Scene } from "./scenes.ts";
 import {
   change,
+  isApp,
   patternsFit,
   patternTitle,
   type Showing,
@@ -29,10 +30,12 @@ const MODES = ["Behind your name", "On its own", "Apps"] as const;
 type Mode = (typeof MODES)[number];
 
 const NEW_PATTERN = "New: sin(x/3+t*3)*sin(y/3+t)";
+/** A bar that the buttons make longer and shorter. */
+const NEW_APP = "New: x<=a-b";
 /** The parameter of a link that shares a pattern. */
 const LINK_PARAMETER = "pattern";
-/** A `Sync` has opened the game on the badge by then. */
-const SNAKE_START_MILLIS = 900;
+/** A `Sync` has opened the app on the badge by then. */
+const APP_START_MILLIS = 900;
 
 /** Index of the pattern that is open in the editor. */
 let editing: number | null = null;
@@ -44,19 +47,23 @@ export function editPattern(line: string): void {
   show({ pattern: line });
 }
 
+export function isPatternEditorOpen(): boolean {
+  return editing !== null;
+}
+
 export function closePatternEditor(): void {
   editing = null;
 }
 
 function currentMode(): Mode {
-  if ("app" in showing) return "Apps";
+  if ("app" in showing || ("pattern" in showing && isApp(showing.pattern))) return "Apps";
   return "name" in showing ? "Behind your name" : "On its own";
 }
 
-/** The scene that runs now, behind the name or alone. */
+/** The scene that runs now, behind the name or alone. During an app, the one behind the name. */
 function currentScene(): Scene | null {
   if ("scene" in showing) return showing.scene;
-  return "pattern" in showing ? showing.pattern : state.backdrop;
+  return "pattern" in showing && !isApp(showing.pattern) ? showing.pattern : state.backdrop;
 }
 
 function showAlone(scene: Scene): Showing {
@@ -70,8 +77,9 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
   const setMode = (mode: Mode): void => {
     const scene = currentScene();
     if (mode === "Apps") show({ app: MenuEntry.Clock });
-    else if (mode === "On its own") show(showAlone(scene ?? effects[0]?.scene ?? 0));
-    else {
+    else if (mode === "On its own") {
+      show(showAlone(scene === null || scene === ALL_IN_TURN ? (effects[0]?.scene ?? 0) : scene));
+    } else {
       change({ backdrop: scene });
       show({ name: true });
     }
@@ -93,7 +101,7 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
         if (scene === FILM && film) await badge.store(StoredObject.Film, film.bytes);
         // Some patterns are drawn from the name.
         await badge.store(StoredObject.Name, encodeName(state.pages.slice(0, 1)));
-        await badge.setSettings(3, 0);
+        await badge.setSettings({ brightness: 3, backdrop: 0 });
         await showOnBadge(badge, showAlone(scene ?? 0));
       },
       choose: () => {
@@ -121,6 +129,20 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
     },
   });
 
+  const patternAppOption = (line: string): Option => {
+    const what: Showing = { pattern: line };
+    return {
+      label: patternTitle(line),
+      isChosen: "pattern" in showing && showing.pattern === line,
+      prepare: (badge) => showOnBadge(badge, what),
+      choose: () => {
+        show(what);
+        render();
+        view.querySelector<HTMLElement>('.tile[aria-pressed="true"]')?.focus({ preventScroll: true });
+      },
+    };
+  };
+
   const scenes = (): HTMLElement[] => {
     const scene = currentScene();
     const chosen = typeof scene === "string" ? state.patterns.indexOf(scene) : -1;
@@ -131,7 +153,7 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
         {},
         h("h2", {}, "Effects"),
         tileList("Effects", [
-          ...(isBehind ? [sceneOption("None", null)] : []),
+          ...(isBehind ? [sceneOption("None", null), sceneOption("All in turn", ALL_IN_TURN)] : []),
           ...effects.map((effect) => sceneOption(effect.title, effect.scene)),
           ...(film ? [sceneOption("Your film", FILM)] : []),
         ]).element,
@@ -144,24 +166,40 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
           {},
           h("h2", {}, "Patterns"),
           ...(chosen >= 0 ? [button("Edit pattern", "quiet", () => edit(chosen))] : []),
-          button("New pattern", "quiet", addPattern),
+          button("New pattern", "quiet", () => addPattern(NEW_PATTERN)),
         ),
         h("p", { className: "note" }, "Each pattern is one formula that you can change."),
         tileList(
           "Patterns",
-          state.patterns.map((line) => sceneOption(patternTitle(line), line)),
+          state.patterns.filter((line) => !isApp(line)).map((line) => sceneOption(patternTitle(line), line)),
         ).element,
-        ...(missingPatterns().length > 0
-          ? [h("div", { className: "actions" }, button("Restore built-in patterns", "", restorePatterns))]
-          : []),
+        ...restoreActions("Restore built-in patterns", false),
       ),
     ];
   };
 
-  const apps = (): HTMLElement[] => [
-    h("section", {}, h("h2", {}, "Apps"), tileList("Apps", APPS.map(appOption)).element),
-    ...("app" in showing && showing.app === MenuEntry.Snake ? [snakeControls(panel)] : []),
-  ];
+  const apps = (): HTMLElement[] => {
+    const chosen = "pattern" in showing ? state.patterns.indexOf(showing.pattern) : -1;
+    const isSnake = "app" in showing && showing.app === MenuEntry.Snake;
+    return [
+      h(
+        "section",
+        {},
+        h(
+          "header",
+          {},
+          h("h2", {}, "Apps"),
+          ...(chosen >= 0 ? [button("Edit app", "quiet", () => edit(chosen))] : []),
+          button("New app", "quiet", () => addPattern(NEW_APP)),
+        ),
+        tileList("Apps", [...APPS.map(appOption), ...state.patterns.filter(isApp).map(patternAppOption)])
+          .element,
+        ...restoreActions("Restore built-in apps", true),
+      ),
+      ...(isSnake ? [appControls(panel, "Turn left", "Turn right")] : []),
+      ...("pattern" in showing ? [appControls(panel, "Top button", "Side button")] : []),
+    ];
+  };
 
   const overview = (): HTMLElement[] => {
     const mode = currentMode();
@@ -171,13 +209,24 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
     return [picker, ...(mode === "Apps" ? apps() : scenes())];
   };
 
-  const missingPatterns = (): string[] => {
+  const missingPatterns = (areApps: boolean): string[] => {
     const formulas = new Set(state.patterns.map((line) => splitPattern(line).formula));
-    return builtIn.filter((line) => !formulas.has(splitPattern(line).formula));
+    return builtIn.filter((line) => isApp(line) === areApps && !formulas.has(splitPattern(line).formula));
   };
 
-  const restorePatterns = (): void => {
-    const patterns = [...state.patterns, ...missingPatterns()];
+  const restoreActions = (label: string, areApps: boolean): HTMLElement[] =>
+    missingPatterns(areApps).length > 0
+      ? [
+          h(
+            "div",
+            { className: "actions" },
+            button(label, "", () => restorePatterns(areApps)),
+          ),
+        ]
+      : [];
+
+  const restorePatterns = (areApps: boolean): void => {
+    const patterns = [...state.patterns, ...missingPatterns(areApps)];
     if (patternsFit(patterns)) change({ patterns });
     else toast("There is no room on the badge. Delete some patterns first.");
     render();
@@ -189,18 +238,18 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
     view.querySelector("button")?.focus();
   };
 
-  const addPattern = (): void => {
-    const patterns = [...state.patterns, NEW_PATTERN];
+  const addPattern = (line: string): void => {
+    const patterns = state.patterns.includes(line) ? state.patterns : [...state.patterns, line];
     if (!patternsFit(patterns)) {
       toast("There is no room on the badge. Delete a pattern first.");
       return;
     }
-    if (currentMode() === "Behind your name") change({ patterns, backdrop: NEW_PATTERN });
+    if (currentMode() === "Behind your name") change({ patterns, backdrop: line });
     else {
       change({ patterns });
-      show({ pattern: NEW_PATTERN });
+      show({ pattern: line });
     }
-    edit(patterns.length - 1);
+    edit(patterns.indexOf(line));
   };
 
   const closeEditor = (): void => {
@@ -292,11 +341,17 @@ function describeFormulaError(line: string, error: FormulaError): string {
 function formulaHelp(): HTMLElement {
   const list = h("dl");
   for (const [names, meaning] of [
-    ["x, y, t", "Column 0 to 43, row 0 to 10, seconds"],
+    ["x, y, t", "Column 0 to 43, row 0 to 10, seconds since the last quarter of an hour"],
     ["i, h, m, s", "Number of the pixel, hour, minute, second"],
     ["last(x,y)", "Pixel in the previous frame, for fire, trails and echoes"],
     ["near(x,y)", "Sum of the eight pixels around it in the previous frame"],
     ["name(x,y)", "Pixel of your name, to bend it or set it on fire"],
+    ["in(n)", "Number n, from 0 to 14, that a computer sends over USB. It makes the pattern an app"],
+    ["num(n)", "The number n in the middle of the display"],
+    [
+      "a, b, p",
+      "Presses of the top and the side button, seconds since the last one. They make the pattern an app",
+    ],
     [
       "sin cos abs floor sqrt random hypot atan2 min max",
       "As in JavaScript, except that random(a) always gives the same number for the same a",
@@ -341,44 +396,45 @@ export async function addSharedPattern(panel: Leds): Promise<void> {
   }
 }
 
-function snakeControls(panel: Leds): HTMLElement {
-  const steer = (key: Button): void => {
-    // Players look at the badge, so they need to feel the button.
+/** The two buttons of the badge, for the app that runs. */
+function appControls(panel: Leds, top: string, side: string): HTMLElement {
+  const pressKey = (key: Button): void => {
+    // Users look at the badge, so they need to feel the button.
     navigator.vibrate?.(12);
     void panel.badge.press(key);
     press(key).catch(() => {});
   };
   // A click comes only when the finger lifts, which is too late for a game. One
   // without a pointer comes from the keyboard or a screen reader.
-  const turnButton = (label: string, key: Button): HTMLElement =>
+  const pressButton = (label: string, key: Button): HTMLElement =>
     h(
       "button",
       {
         type: "button",
-        onpointerdown: () => steer(key),
+        onpointerdown: () => pressKey(key),
         onclick: ({ detail }) => {
-          if (detail === 0) steer(key);
+          if (detail === 0) pressKey(key);
         },
       },
       label,
     );
   const controls = h(
     "div",
-    { className: "snake" },
-    turnButton("Turn left", Button.Top),
-    turnButton("Turn right", Button.Side),
+    { className: "app-buttons" },
+    pressButton(top, Button.Top),
+    pressButton(side, Button.Side),
   );
   const keys = new AbortController();
   window.addEventListener(
     "keydown",
     (event) => {
       if (!controls.isConnected) keys.abort();
-      else if (event.key === "ArrowLeft") steer(Button.Top);
-      else if (event.key === "ArrowRight") steer(Button.Side);
+      else if (event.key === "ArrowLeft") pressKey(Button.Top);
+      else if (event.key === "ArrowRight") pressKey(Button.Side);
     },
     { signal: keys.signal },
   );
-  // The game on the badge is another one than in the preview, so with a badge
+  // The app on the badge is in another state than in the preview, so with a badge
   // the display copies what that one shows.
   const copyScreen = async (): Promise<void> => {
     try {
@@ -392,6 +448,6 @@ function snakeControls(panel: Leds): HTMLElement {
     }
     panel.override = null;
   };
-  if (connection.kind === "connected") setTimeout(() => void copyScreen(), SNAKE_START_MILLIS);
+  if (connection.kind === "connected") setTimeout(() => void copyScreen(), APP_START_MILLIS);
   return controls;
 }

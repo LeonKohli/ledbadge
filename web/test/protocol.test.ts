@@ -79,7 +79,7 @@ test.each([
 test("changing the settings keeps the Snake record", async () => {
   const { badge } = newBadge();
   await badge.request(Command.SetSettings, Uint8Array.of(0, 0, 42, 1, 0, 0, 0, 0));
-  await badge.setSettings(3, 205);
+  await badge.setSettings({ brightness: 3, backdrop: 205 });
   expect([...(await badge.request(Command.GetSettings))].slice(0, 4)).toEqual([3, 205, 42, 1]);
 });
 

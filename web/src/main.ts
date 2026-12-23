@@ -2,7 +2,7 @@ import "./startup.ts";
 import { initBaseline } from "./baseline.ts";
 import { openConnect, watchUsb } from "./connect.ts";
 import { hop, wakeCreature } from "./creature.ts";
-import { connection, onConnection } from "./device.ts";
+import { connection, onBadgeButtons, onConnection } from "./device.ts";
 import { byId, hideToast, isPlainClick } from "./dom.ts";
 import { restoreFilm } from "./film.ts";
 import { growFur } from "./fur.ts";
@@ -14,7 +14,7 @@ import { sceneOf } from "./scenes.ts";
 import { change, hasUserContent, notifyChange, onChange, restore, show, showing, state } from "./state.ts";
 import { type Content, desiredContent, type Known, readStored, Sync } from "./sync.ts";
 import { badgeView } from "./view-badge.ts";
-import { addSharedPattern, closePatternEditor, effectsView } from "./view-effects.ts";
+import { addSharedPattern, closePatternEditor, effectsView, isPatternEditorOpen } from "./view-effects.ts";
 import { filmView } from "./view-film.ts";
 import { leaveNameView, nameView, pagesFromCurrent } from "./view-name.ts";
 
@@ -66,6 +66,11 @@ onChange(() => {
   preview.push();
 });
 
+/** Shows what a button has changed, but leaves a formula alone that is being typed. */
+function showNewSettings(): void {
+  if (openTab === "badge" || (openTab === "effects" && !isPatternEditorOpen())) openView();
+}
+
 /** The buttons on the creature do what they do on a real badge. The app takes over the settings that they change. */
 async function pressButton(key: Button): Promise<void> {
   await panel.badge.press(key);
@@ -78,7 +83,7 @@ async function pressButton(key: Button): Promise<void> {
   isFromButton = true;
   change({ brightness, backdrop: sceneOf(backdrop, state.patterns) });
   isFromButton = false;
-  if (openTab === "effects" || openTab === "badge") openView();
+  showNewSettings();
 }
 wakeCreature(panel, (key) => void pressButton(key));
 const stage = document.querySelector<HTMLElement>("#creature .creature");
@@ -145,7 +150,10 @@ window.addEventListener("storage", ({ key }) => {
 
 const statusLine = byId("status", HTMLElement);
 const connectButton = byId("connect-badge", HTMLButtonElement);
-connectButton.addEventListener("click", () => openConnect());
+connectButton.addEventListener("click", () => {
+  if (connection.kind === "lost" && connection.retry) connection.retry();
+  else openConnect();
+});
 let kindBefore = connection.kind;
 
 function describeConnection(): string {
@@ -177,9 +185,10 @@ function showConnection(): void {
   const isDone = kind === "connected" && connection.progress === "done";
   statusLine.dataset.kind = isDone ? "done" : kind;
   statusLine.textContent = describeConnection();
-  connectButton.hidden = kind === "connected" || kind === "reconnecting";
+  connectButton.hidden = kind === "connected";
   connectButton.textContent = kind === "lost" ? "Reconnect" : "Connect badge";
 }
 onConnection(showConnection);
+onBadgeButtons(showNewSettings);
 showConnection();
 watchUsb();

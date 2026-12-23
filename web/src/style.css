@@ -705,13 +705,23 @@ input[type="range"] {
   justify-self: start;
 }
 
-.snake {
+.message {
+  display: flex;
+  gap: var(--s);
+}
+
+.message input {
+  min-width: 0;
+  flex: 1;
+}
+
+.app-buttons {
   display: grid;
   gap: var(--s);
   grid-template-columns: 1fr 1fr;
 }
 
-.snake button {
+.app-buttons button {
   min-height: 5rem;
   touch-action: none;
 }
@@ -986,7 +996,7 @@ dialog header {
 
 @media not (width >= 40rem) {
   /* The buttons stay under the thumbs while the list scrolls. */
-  .snake {
+  .app-buttons {
     position: sticky;
     z-index: 1;
     bottom: calc(4.25rem + env(safe-area-inset-bottom));
