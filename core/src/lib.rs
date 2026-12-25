@@ -10,7 +10,7 @@ mod apps;
 mod badge;
 mod canvas;
 mod effect;
-mod film;
+pub mod film;
 mod font;
 mod math;
 mod message;

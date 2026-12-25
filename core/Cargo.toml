@@ -6,5 +6,8 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dev-dependencies]
+badge-film = { path = "../film" }
+
 [lints]
 workspace = true

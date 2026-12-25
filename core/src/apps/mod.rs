@@ -17,7 +17,7 @@ mod snake;
 use crate::canvas::Canvas;
 use crate::pattern::{INPUTS, Pattern};
 use crate::platform::{Battery, Platform, RadioMode};
-use crate::scene::{FILM, FIRST_PATTERN, NOTHING};
+use crate::scene::{BAD_APPLE, FILM, FIRST_PATTERN, NOTHING};
 use crate::settings::Settings;
 use crate::storage::Object;
 use crate::time::Time;
@@ -82,7 +82,7 @@ pub struct Entry {
 }
 
 /// `Command::Open` refers to an entry by its position.
-pub static MENU: [Entry; 10] = [
+pub static MENU: [Entry; 11] = [
     Entry { title: "Name", open: |_| Screen::name() },
     Entry { title: "Phone", open: |_| Screen::Pair(pair::Pair) },
     Entry { title: "Scenes", open: |_| Screen::Slideshow(slideshow::Slideshow::new()) },
@@ -92,6 +92,7 @@ pub static MENU: [Entry; 10] = [
     Entry { title: "Radio", open: |_| Screen::Scanner(scanner::Scanner::new()) },
     Entry { title: "Info", open: |_| Screen::info() },
     Entry { title: "Apps", open: |c| Screen::Slideshow(slideshow::Slideshow::of_apps(c.platform)) },
+    Entry { title: "Bad Apple", open: |_| Screen::scene(BAD_APPLE) },
     Entry { title: "Off", open: |_| Screen::off() },
 ];
 

@@ -1,10 +1,10 @@
-/** Encodes films for the badge, see core/src/film.rs for the format. */
+/** The film for the badge, see core/src/film.rs for the format. */
 
 import { HEIGHT, MAX_LEVEL, PIXELS, WIDTH } from "./panel.ts";
-import { crc32, MAX_FILM_BYTES } from "./protocol.ts";
+import { MAX_FILM_BYTES } from "./protocol.ts";
+import { encodePictures } from "./simulator.ts";
 import { load, save } from "./storage.ts";
 
-export const FRAME_MILLIS = 40;
 /** Perceived brightness of each pixel, 0 to 1, row by row. */
 export type Frame = Float32Array;
 
@@ -44,7 +44,9 @@ function parseFilm(value: unknown): Film | null {
   const dithering = DITHERINGS.find((name) => name === value.dithering);
   if (!dithering || typeof data !== "string") return null;
   try {
-    return { dithering, bytes: Uint8Array.from(atob(data), (c) => c.charCodeAt(0)) };
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    // Up to version 1.2, films had another layout.
+    return bytes[1] === 0 ? null : { dithering, bytes };
   } catch {
     return null;
   }
@@ -55,73 +57,47 @@ export function filmId(length: number, start: Uint8Array): string {
   return `${length}:${start.slice(0, HEADER).join()}`;
 }
 
-/** Stores what changes from frame to frame. Frames at the end that find no room are left out. */
-export function encodeFilm(frames: readonly Frame[], dithering: Dithering): Uint8Array {
-  const halves: number[] = [];
-  let count = 0;
-  let before: Uint8Array = new Uint8Array(PIXELS);
-  for (const frame of frames) {
-    const levels = toLevels(frame, dithering, before);
-    const changes = encodeChanges(before, levels);
-    if ((halves.length + changes.length) / 2 > MAX_FILM_BYTES - HEADER) break;
-    halves.push(...changes);
-    before = levels;
-    count += 1;
-  }
-  const bytes = new Uint8Array(HEADER + Math.ceil(halves.length / 2));
-  halves.forEach((half, i) => {
-    const at = HEADER + (i >> 1);
-    bytes[at] = (bytes[at] ?? 0) | (half << (i % 2 ? 4 : 0));
-  });
-  const header = new DataView(bytes.buffer);
-  header.setUint16(0, FRAME_MILLIS, true);
-  header.setUint16(2, count, true);
-  header.setUint32(4, crc32(bytes.subarray(HEADER)), true);
-  return bytes;
+export interface Pace {
+  frameMillis: number;
+  /** Fade from each frame to the next. */
+  blends: boolean;
 }
 
-/** The changes from one frame to the next as half bytes. Both frames hold levels, row by row. */
-function encodeChanges(before: Uint8Array, levels: Uint8Array): number[] {
-  const halves: number[] = [];
-  let same = 0;
-  for (let i = 0; i < PIXELS; i++) {
-    const at = (i % HEIGHT) * WIDTH + Math.floor(i / HEIGHT);
-    const change = (before[at] ?? 0) ^ (levels[at] ?? 0);
-    if (change === 0) {
-      same += 1;
-      continue;
+/** What finds no room gets less detail, and at last the frames at the end are left out. */
+export function encodeFilm(
+  frames: readonly Frame[],
+  dithering: Dithering,
+  { frameMillis, blends }: Pace,
+): Uint8Array {
+  const pictures = new Uint8Array(frames.length * PIXELS);
+  frames.forEach((frame, n) => {
+    const dots = dither(frame, dithering);
+    for (let i = 0; i < PIXELS; i++) {
+      const at = (i % HEIGHT) * WIDTH + Math.floor(i / HEIGHT);
+      pictures[n * PIXELS + i] = Math.round((dots[at] ?? 0) * 255);
     }
-    for (; same > 0; same -= Math.min(same, 15)) halves.push(0, Math.min(same, 15) - 1);
-    halves.push(change);
-  }
-  if (same > 0) halves.push(0, 15);
-  return halves;
+  });
+  const max = dithering === "Smooth" ? MAX_LEVEL : 1;
+  return encodePictures(pictures, frameMillis, max, blends, MAX_FILM_BYTES);
 }
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
-/** The levels for a frame, row by row. `before` are those of the previous frame. */
-function toLevels(frame: Frame, dithering: Dithering, before: Uint8Array): Uint8Array {
-  if (dithering === "Smooth") {
-    // Small changes are mostly noise of the video. Keeping the old level avoids
-    // flicker, and pixels that stay the same need no space.
-    return Uint8Array.from(frame, (brightness, i) => {
-      const last = before[i] ?? 0;
-      return Math.abs(brightness * MAX_LEVEL - last) < 0.8 ? last : Math.round(brightness * MAX_LEVEL);
-    });
-  }
+/** Turns shades into dots that are on or off, except for "Smooth". */
+function dither(frame: Frame, dithering: Dithering): Frame {
+  if (dithering === "Smooth") return frame;
   // The eye averages the light of neighbouring dots, not their perceived
   // brightness, so dithering has to work with light.
   const light = frame.map((brightness) => brightness ** 2);
   if (dithering === "Grid") {
-    return Uint8Array.from(light, (value, i) => {
+    return light.map((value, i) => {
       const threshold = BAYER[(Math.floor(i / WIDTH) % 4) * 4 + ((i % WIDTH) % 4)] ?? 0;
-      return value > (threshold + 0.5) / 16 ? MAX_LEVEL : 0;
+      return value > (threshold + 0.5) / 16 ? 1 : 0;
     });
   }
   // Atkinson: six neighbours each take an eighth of the error. The rest is
   // dropped, which adds contrast.
-  return Uint8Array.from(light, (_, i) => {
+  return light.map((_, i) => {
     const value = light[i] ?? 0;
     const lit = value > 0.5 ? 1 : 0;
     const x = i % WIDTH;
@@ -136,6 +112,6 @@ function toLevels(frame: Frame, dithering: Dithering, before: Uint8Array): Uint8
       const at = i + dy * WIDTH + dx;
       if (x + dx >= 0 && x + dx < WIDTH && at < PIXELS) light[at] = (light[at] ?? 0) + (value - lit) / 8;
     }
-    return lit * MAX_LEVEL;
+    return lit;
   });
 }

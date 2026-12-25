@@ -4,7 +4,7 @@ use crate::canvas::FULL;
 use crate::effect::EFFECTS;
 use crate::pattern::Pattern;
 use crate::platform::Platform;
-use crate::scene::{self, FILM, FIRST_EFFECT, FIRST_PATTERN, NOTHING, Scene, TURN_MILLIS};
+use crate::scene::{self, BAD_APPLE, FILM, FIRST_EFFECT, FIRST_PATTERN, NOTHING, Scene, TURN_MILLIS};
 use crate::stored_patterns;
 
 const TITLE_MILLIS: u32 = 700;
@@ -75,6 +75,7 @@ impl Slideshow {
         match self.number {
             NOTHING => {}
             FILM => show("Film"),
+            BAD_APPLE => show("Bad Apple"),
             FIRST_EFFECT.. => show(EFFECTS[usize::from(self.number - FIRST_EFFECT)].1),
             _ => stored_patterns::with_title(context.platform, self.number - FIRST_PATTERN, show),
         }

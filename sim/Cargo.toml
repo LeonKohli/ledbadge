@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 badge-core = { path = "../core" }
+badge-film = { path = "../film" }
 
 [lints]
 workspace = true

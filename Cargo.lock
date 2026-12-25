@@ -50,6 +50,16 @@ dependencies = [
 [[package]]
 name = "badge-core"
 version = "1.2.0"
+dependencies = [
+ "badge-film",
+]
+
+[[package]]
+name = "badge-film"
+version = "1.2.0"
+dependencies = [
+ "badge-core",
+]
 
 [[package]]
 name = "badge-firmware"
@@ -65,6 +75,7 @@ name = "badge-sim"
 version = "1.2.0"
 dependencies = [
  "badge-core",
+ "badge-film",
 ]
 
 [[package]]

@@ -114,7 +114,10 @@ function initDemos(patterns: readonly string[]): void {
     formula: { prepare: showAlone({ pattern: rings }), open: () => editPattern(rings) },
     film: {
       prepare: async (badge) => {
-        await badge.store(StoredObject.Film, encodeFilm(walk(), "Smooth"));
+        await badge.store(
+          StoredObject.Film,
+          encodeFilm(walk(), "Smooth", { frameMillis: 40, blends: false }),
+        );
         await showOnBadge(badge, { scene: FILM });
       },
     },

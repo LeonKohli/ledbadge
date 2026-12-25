@@ -85,9 +85,10 @@ just web       # serve the web app on http://localhost:4040
 | Folder | Content |
 | --- | --- |
 | [`core`](core) | everything the badge decides and draws, without hardware access |
+| [`film`](film) | encodes videos for the badge; `core` plays them |
 | [`ble`](ble) | a small Bluetooth Low Energy stack |
 | [`firmware`](firmware) | runs `core` and `ble` on the chip; the hardware layer is in C |
-| [`sim`](sim) | `core` as WebAssembly |
+| [`sim`](sim) | `core` and `film` as WebAssembly |
 | [`web`](web) | the browser app |
 | [`cli`](cli) | a command-line tool for USB |
 

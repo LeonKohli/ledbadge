@@ -196,3 +196,11 @@ Rust standard library (firmware and simulator)
 
 https://github.com/rust-lang/rust, licensed under MIT or Apache-2.0; used here
 under the Apache License, Version 2.0, see LICENSE.
+
+==============================================================================
+Bad Apple (firmware and simulator)
+==============================================================================
+
+core/src/bad_apple.film is a reduced version of the shadow art video by Anira to
+"Bad Apple!!", which is based on Touhou Project by ZUN. It is not covered by the
+license of this project.

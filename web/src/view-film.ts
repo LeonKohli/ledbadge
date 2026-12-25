@@ -24,7 +24,7 @@ export function filmView(panel: Leds): HTMLElement {
 
   const makeFilm = (): void => {
     if (!clip) return;
-    setFilm({ dithering, bytes: encodeFilm(renderClip(clip, crop), dithering) });
+    setFilm({ dithering, bytes: encodeFilm(renderClip(clip, crop), dithering, clip.pace) });
     showFilm();
   };
 
@@ -98,7 +98,7 @@ export function filmView(panel: Leds): HTMLElement {
     h(
       "p",
       { className: "note" },
-      "Up to 12 seconds, less if there is a lot of movement. The file stays on your device. Only the dots go to the badge.",
+      "Up to a minute. The file stays on your device. Only the dots go to the badge.",
     ),
   );
 

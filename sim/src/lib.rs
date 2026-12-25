@@ -6,6 +6,7 @@
 use badge_core::protocol::{Command, PACKET};
 use badge_core::storage::{BLOCK, FLASH_SIZE};
 use badge_core::{Badge, Battery, Button, HEIGHT, Link, Platform, RadioMode, WIDTH};
+use badge_film::{PIXELS, Settings, encode_to_fit};
 use std::cell::RefCell;
 
 const SECTOR: usize = BLOCK as usize;
@@ -164,6 +165,7 @@ impl Simulator {
 
 thread_local! {
     static BADGES: RefCell<Vec<Option<Simulator>>> = const { RefCell::new(Vec::new()) };
+    static FILM: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 fn with_badge<T>(id: usize, work: impl FnOnce(&mut Simulator) -> T) -> Option<T> {
@@ -231,4 +233,24 @@ pub extern "C" fn request(id: usize) -> usize {
 pub extern "C" fn sense(id: usize, x: f32, y: f32, is_stroke: bool) {
     let fixed = |value: f32| (value * 65_536.0) as i32;
     with_badge(id, |sim| sim.badge.sensed((fixed(x), fixed(y)), is_stroke));
+}
+
+/// The buffer for the pictures of a film, see `encode_film`.
+#[unsafe(no_mangle)]
+pub extern "C" fn film(pictures: usize) -> *mut u8 {
+    FILM.with_borrow_mut(|film| {
+        *film = vec![0; pictures * PIXELS];
+        film.as_mut_ptr()
+    })
+}
+
+/// Encodes the pictures in the buffer, see `badge_film::encode_to_fit`. Its length
+/// comes first in the result, in 4 bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn encode_film(picture_millis: u8, max: u8, blends: bool, room: usize) -> *const u8 {
+    FILM.with_borrow_mut(|film| {
+        let encoded = encode_to_fit(film, &Settings { picture_millis, max, blends }, room);
+        *film = [&(encoded.len() as u32).to_le_bytes()[..], &encoded].concat();
+        film.as_ptr()
+    })
 }

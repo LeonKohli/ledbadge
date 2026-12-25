@@ -11,6 +11,8 @@ interface Exports {
   packet(id: number): number;
   request(id: number): number;
   sense(id: number, x: number, y: number, isStroke: boolean): void;
+  film(pictures: number): number;
+  encode_film(pictureMillis: number, max: number, blends: boolean, room: number): number;
 }
 
 // All badges share one instance, because browsers reserve gigabytes of address
@@ -51,4 +53,22 @@ export class Simulator implements Transport {
   }
 
   close(): void {}
+}
+
+/**
+ * Encodes pictures for the badge. Each has one byte per pixel, column by column. `max` is the highest level that a
+ * pixel can have, and `blends` fades from each picture to the next.
+ */
+export function encodePictures(
+  pictures: Uint8Array,
+  pictureMillis: number,
+  max: number,
+  blends: boolean,
+  room: number,
+): Uint8Array {
+  const buffer = core.film(pictures.length / PIXELS);
+  new Uint8Array(core.memory.buffer, buffer, pictures.length).set(pictures);
+  const film = core.encode_film(pictureMillis, max, blends, room);
+  const length = new DataView(core.memory.buffer).getUint32(film, true);
+  return new Uint8Array(core.memory.buffer, film + 4, length).slice();
 }

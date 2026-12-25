@@ -2,11 +2,11 @@
 //!
 //! Their numbers are stored in the settings and part of the protocol: 0 is
 //! nothing, 1 to 99 are the patterns, 100 is all scenes in turn, 200 onwards the
-//! effects in the order of `EFFECTS`, and 255 is the film.
+//! effects in the order of `EFFECTS`, 254 is Bad Apple and 255 the stored film.
 
 use crate::apps::Context;
 use crate::effect::{EFFECTS, Effect};
-use crate::film::{self, Film};
+use crate::film::{self, Film, Source};
 use crate::pattern::Pattern;
 use crate::platform::Platform;
 use crate::stored_patterns;
@@ -16,6 +16,7 @@ pub const FIRST_PATTERN: u8 = 1;
 /// Only behind the name, see `NameTag`.
 pub const ALL_IN_TURN: u8 = 100;
 pub const FIRST_EFFECT: u8 = 200;
+pub const BAD_APPLE: u8 = 254;
 pub const FILM: u8 = 255;
 
 /// How long each scene is shown when they take turns.
@@ -36,7 +37,8 @@ impl Scene {
         match number {
             NOTHING => Self::Nothing,
             FIRST_EFFECT..=LAST_EFFECT => Self::Effect(Effect::new(number - FIRST_EFFECT)),
-            FILM if film::exists(platform) => Self::Film(Film::default()),
+            FILM if film::exists(platform) => Self::Film(Film::new(Source::Stored)),
+            BAD_APPLE => Self::Film(Film::new(Source::BadApple)),
             _ => {
                 let mut pattern = Pattern::new();
                 stored_patterns::load(platform, number - FIRST_PATTERN, &mut pattern);
@@ -80,7 +82,8 @@ pub fn after(platform: &dyn Platform, number: u8) -> u8 {
     match number {
         NOTHING => ALL_IN_TURN,
         ALL_IN_TURN => FIRST_EFFECT,
-        LAST_EFFECT if film::exists(platform) => FILM,
+        LAST_EFFECT => BAD_APPLE,
+        BAD_APPLE if film::exists(platform) => FILM,
         FIRST_EFFECT..LAST_EFFECT => number + 1,
         _ => {
             let pattern = if number < FIRST_EFFECT { number } else { NOTHING };

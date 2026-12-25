@@ -2,6 +2,7 @@ use crate::rig::{DARK_COLUMN, LIT_COLUMN, Rig, name};
 use badge_core::protocol::{CHUNK, Command, Status};
 use badge_core::storage::Object;
 use badge_core::{Button, EFFECTS, FRAME_BYTES, HEIGHT, Levels, Link, WIDTH};
+use badge_film::{Settings, encode_to_fit};
 
 const FRAME_MILLIS: usize = 20;
 const FIRST_EFFECT: u8 = 200;
@@ -42,13 +43,9 @@ fn a_name_wider_than_the_panel_enters_and_is_shown_to_its_end() {
 fn a_film_runs_alone_and_behind_the_name() {
     let mut rig = Rig::new();
     // One column lights up, then the next one, then nothing changes.
-    let column = [15; HEIGHT];
-    let end_of_picture = [0, 15];
-    let skip_a_column = [0, HEIGHT as u8 - 1];
-    let nibbles =
-        [&column[..], &end_of_picture, &skip_a_column, &column, &end_of_picture, &end_of_picture].concat();
-    let mut film = vec![100, 0, 3, 0, 0, 0, 0, 0];
-    film.extend(nibbles.chunks(2).map(|pair| pair[0] | pair[1] << 4));
+    let picture = |lit: usize| [vec![255; lit * HEIGHT], vec![0; (WIDTH - lit) * HEIGHT]].concat();
+    let settings = Settings { picture_millis: 100, max: 1, blends: false };
+    let film = encode_to_fit(&[picture(1), picture(2), picture(2)].concat(), &settings, 1000);
     rig.store(Object::Film, &film);
     let lit_columns = [0, 100, 200, 300].map(|now| rig.lit(now) / HEIGHT);
     assert_eq!(lit_columns, [1, 2, 2, 1]);
@@ -72,7 +69,8 @@ fn all_scenes_take_turns_behind_the_name() {
     };
     // Every pixel but the dark ones on both sides of the name.
     let all = (WIDTH - 2) * HEIGHT;
-    let effects = EFFECTS.len() as u32;
+    // Bad Apple comes after the effects.
+    let effects = EFFECTS.len() as u32 + 1;
     assert_eq!([lit_after(effects), lit_after(1), lit_after(effects + 1)], [all, HEIGHT, all]);
 }
 
@@ -202,10 +200,11 @@ fn previews_a_formula_and_says_where_it_is_wrong() {
 }
 
 #[test]
-fn without_patterns_the_scenes_start_over_after_the_last_effect() {
+fn without_patterns_the_scenes_start_over_after_the_last_one() {
+    const BAD_APPLE: u8 = 254;
     let mut rig = Rig::new();
     rig.store(Object::Patterns, b"");
-    rig.set_backdrop(FIRST_EFFECT + EFFECTS.len() as u8 - 1);
+    rig.set_backdrop(BAD_APPLE);
     rig.usb(Command::Try, &[0]);
     rig.press(Button::Side);
     assert_eq!(rig.usb(Command::GetSettings, &[])[1], 0);

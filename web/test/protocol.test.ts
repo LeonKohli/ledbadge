@@ -48,7 +48,7 @@ test("the badge plays a film frame by frame", async () => {
       i % WIDTH <= (Math.floor(i / WIDTH) + shift) % HEIGHT ? 1 : 0,
     ),
   );
-  await badge.store(StoredObject.Film, encodeFilm(frames, "Smooth"));
+  await badge.store(StoredObject.Film, encodeFilm(frames, "Smooth", { frameMillis: 40, blends: false }));
   await showOnBadge(badge, { scene: FILM });
   for (const [frame, millis] of [
     [0, 20],

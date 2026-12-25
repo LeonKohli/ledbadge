@@ -1,22 +1,26 @@
 /** Reads pictures and videos in the browser and crops them to the panel. */
 
-import { FRAME_MILLIS, type Frame } from "./film.ts";
+import type { Frame, Pace } from "./film.ts";
 import { HEIGHT, PIXELS, WIDTH } from "./panel.ts";
 
 /** The longest side of a decoded frame in pixels. It leaves enough detail to zoom in. */
 const MAX_SIDE = 320;
-const MAX_MILLIS = 12_000;
+const MAX_MILLIS = 60_000;
+/** The frames of an animation have sharp edges and their own rhythm. A video is smooth, and every frame takes time to read. */
+const ANIMATION: Pace = { frameMillis: 40, blends: false };
+const VIDEO: Pace = { frameMillis: 80, blends: true };
 /** One LED is the average of this many samples in each direction. */
 const SAMPLES = 4;
 /** An exponent for the brightness. A film needs more contrast on LEDs than on a screen to look the same. */
 const CONTRAST = 1.4;
 
-/** A picture, GIF or video in shades of grey, with one frame every `FRAME_MILLIS`. */
+/** A picture, GIF or video in shades of grey. */
 export interface Clip {
   width: number;
   height: number;
   /** 0 to 255, row by row. A frame that stays is the same array several times. */
   frames: Uint8Array[];
+  pace: Pace;
 }
 
 /** The part of a clip that is shown. */
@@ -37,7 +41,7 @@ export async function openClip(file: File): Promise<Clip> {
     }
     const bitmap = await createImageBitmap(file);
     const converter = greyConverter(bitmap.width, bitmap.height);
-    return { ...converter.size, frames: [converter.toGrey(bitmap)] };
+    return { ...converter.size, frames: [converter.toGrey(bitmap)], pace: ANIMATION };
   } catch {
     throw new Error("The browser cannot open this file. Try a picture, GIF or MP4");
   }
@@ -90,11 +94,11 @@ async function openAnimation(file: File): Promise<Clip> {
     endsAt += Math.max((image.duration ?? 0) / 1000, 20);
     image.close();
     if (count === 1) frames.push(grey);
-    else while (frames.length * FRAME_MILLIS < endsAt) frames.push(grey);
+    else while (frames.length * ANIMATION.frameMillis < endsAt) frames.push(grey);
   }
   decoder.close();
   if (!converter) throw new Error("The file has no frames");
-  return { ...converter.size, frames };
+  return { ...converter.size, frames, pace: ANIMATION };
 }
 
 async function openVideo(file: File): Promise<Clip> {
@@ -112,15 +116,13 @@ async function openVideo(file: File): Promise<Clip> {
     const converter = greyConverter(video.videoWidth, video.videoHeight);
     const frames: Uint8Array[] = [];
     const millis = Math.min(video.duration * 1000, MAX_MILLIS);
-    // Seeking is slow. Every second frame is enough and takes half the time.
-    for (let at = 0; at < millis; at += 2 * FRAME_MILLIS) {
+    for (let at = 0; at < millis; at += VIDEO.frameMillis) {
       const seeked = next("seeked");
       video.currentTime = at / 1000;
       await seeked;
-      const grey = converter.toGrey(video);
-      frames.push(grey, grey);
+      frames.push(converter.toGrey(video));
     }
-    return { ...converter.size, frames };
+    return { ...converter.size, frames, pace: VIDEO };
   } finally {
     URL.revokeObjectURL(video.src);
   }
