@@ -57,7 +57,7 @@ extern "C" fn main() -> ! {
     }
 }
 
-/// Waits for the watchdog to restart the badge.
+/// Never called, see `.cargo/config.toml`, but Rust demands one.
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}

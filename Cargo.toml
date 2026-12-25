@@ -18,6 +18,10 @@ panic = "abort"
 # Restarting is better than continuing with a wrapped value.
 overflow-checks = true
 
+# The firmware is built for size, see justfile. What draws has to stay fast.
+[profile.release.package.badge-core]
+opt-level = "s"
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

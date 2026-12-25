@@ -1,2 +1,11 @@
 [target.riscv32imac-unknown-none-elf]
 linker = "riscv-none-elf-gcc"
+rustflags = [
+    # Lets the linker shorten calls and addresses. A later compiler may refuse this
+    # flag, see https://github.com/rust-lang/rust/issues/162235.
+    "-Ctarget-feature=+relax",
+    # A panic is an illegal instruction, which restarts the badge. The messages
+    # would take up space without anyone to read them.
+    "-Zunstable-options",
+    "-Cpanic=immediate-abort",
+]
