@@ -1,7 +1,7 @@
 //! The firmware: the main loop, which connects the badge in `core/` to the
 //! hardware.
 //!
-//! The loop sleeps until an interrupt, passes on what has arrived, and draws a
+//! The loop sleeps for a millisecond at a time, passes on what has arrived, and draws a
 //! frame every 20 milliseconds. Three interrupts work beside it. The timer
 //! switches the LEDs and can interrupt the other two. The radio runs the
 //! Bluetooth stack in `ble/`, which the loop may only use through

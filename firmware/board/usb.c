@@ -27,6 +27,8 @@
 #define BULK 2
 #define INTERRUPT 3
 
+#define PIN_MINUS GPIO_Pin_10	/* port B, the data line that is low while the bus is idle */
+
 static const uint8_t device_descriptor[] = {
 	18, USB_DESCR_TYP_DEVICE, 0x10, 0x01,	/* USB 1.1 */
 	2, 0, 0, PACKET,			/* class CDC */
@@ -252,6 +254,7 @@ void USB_IRQHandler(void)
 {
 	uint8_t flags = R8_USB_INT_FG;
 
+	board_wake();
 	if (flags & RB_UIF_TRANSFER)
 		on_transfer(R8_USB_INT_ST);
 	if (flags & RB_UIF_BUS_RST)
@@ -294,8 +297,11 @@ void usb_send(const uint8_t *data, uint8_t len)
 	PFIC_EnableIRQ(USB_IRQn);
 }
 
+static bool is_on;
+
 void usb_init(void)
 {
+	is_on = true;
 	R8_USB_CTRL = 0;
 	R8_UEP4_1_MOD = RB_UEP1_RX_EN | RB_UEP1_TX_EN;
 	R8_UEP2_3_MOD = RB_UEP2_TX_EN;
@@ -311,4 +317,45 @@ void usb_init(void)
 	R8_USB_INT_EN = RB_UIE_BUS_RST | RB_UIE_TRANSFER;
 	PFIC_SetPriority(USB_IRQn, 0x80);	/* below the LEDs, see leds_init */
 	PFIC_EnableIRQ(USB_IRQn);
+}
+
+void usb_off(void)
+{
+	is_on = false;
+	PFIC_DisableIRQ(USB_IRQn);
+	R8_USB_CTRL = 0;
+	R16_PIN_ANALOG_IE &= ~(RB_PIN_USB_IE | RB_PIN_USB_DP_PU);
+}
+
+/* A computer pulls both data lines down, more strongly than this pin is pulled up here.
+ * Only for an idle bus: a packet at this moment would break the connection. */
+static bool has_host(void)
+{
+	uint32_t enabled;
+	bool is_low;
+
+	/* The LED interrupt changes the same registers. */
+	SYS_DisableAllIrq(&enabled);
+	GPIOB_ModeCfg(PIN_MINUS, GPIO_ModeIN_PU);
+	DelayUs(20);
+	is_low = !GPIOB_ReadPortPin(PIN_MINUS);
+	GPIOB_ModeCfg(PIN_MINUS, GPIO_ModeIN_Floating);
+	SYS_RecoverIrq(enabled);
+	return is_low;
+}
+
+void usb_poll(void)
+{
+	static uint32_t polled_at;
+	uint32_t now = board_millis();
+
+	if (now - polled_at < 500 || (is_on && !(R8_USB_MIS_ST & RB_UMS_SUSPEND)))
+		return;
+	polled_at = now;
+	if (has_host() == is_on)
+		return;
+	if (is_on)
+		usb_off();
+	else
+		usb_init();
 }

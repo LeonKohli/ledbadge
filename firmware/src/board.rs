@@ -82,7 +82,7 @@ impl Board {
         }
     }
 
-    /// Sleeps until the next interrupt and feeds the watchdog.
+    /// Sleeps for a millisecond, or until USB or the radio has something, and feeds the watchdog.
     pub fn poll(&mut self) {
         c::board_poll();
     }

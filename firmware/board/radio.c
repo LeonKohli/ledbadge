@@ -180,6 +180,7 @@ void LLE_IRQHandler(void)
 	uint32_t now = radio_now();
 	uint32_t status = LL_STATUS & LL_INTERRUPTS;
 
+	board_wake();
 	/* Not the alarm: the stack may replace it before it is handled below. */
 	LL_STATUS = status & ~LL_ALARM_DONE;
 	if (status & LL_CLOCK_DONE)

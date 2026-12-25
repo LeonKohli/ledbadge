@@ -23,9 +23,11 @@ enum board_button {
 };
 
 void board_init(void);
-/* Feeds the watchdog and sleeps until the next interrupt. Without this call the
- * watchdog resets the badge after half a second. */
+/* Feeds the watchdog and sleeps for a millisecond or until board_wake. Without this
+ * call the watchdog resets the badge after half a second. */
 void board_poll(void);
+/* For an interrupt that has something for the main loop. */
+void board_wake(void);
 /* For work that may take longer than the watchdog allows. */
 void board_feed_watchdog(void);
 void board_watchdog(bool enabled);
@@ -52,7 +54,7 @@ void board_flash_write(uint32_t address, const uint8_t *data, uint32_t len);
  * after radio_lock: there is only one AES unit. */
 void crypto_encrypt(const uint32_t key[4], const uint32_t block[4], uint32_t encrypted[4]);
 void crypto_random(uint32_t random[4]);
-/* Needs the ADC. */
+/* Needs the ADC, so it comes before the first board_battery_mv. */
 void crypto_init(void);
 
 void leds_init(void);
@@ -72,6 +74,10 @@ void clock_poll(void);
 void clock_power_off(void);
 
 void usb_init(void);
+/* Leaves the bus. */
+void usb_off(void);
+/* Saves power: switches USB off while no computer is connected, and on again. */
+void usb_poll(void);
 void USB_IRQHandler(void);
 /* The next piece of the byte stream. Returns its length, 0 if there is none. */
 uint8_t usb_receive(uint8_t data[PACKET]);

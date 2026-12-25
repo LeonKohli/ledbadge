@@ -93,19 +93,22 @@ static void battery_init(void)
 	ADC_ExtSingleChSampInit(SampleFreq_3_2, ADC_PGA_0);
 	adc_offset = ADC_DataCalib_Rough();
 	ADC_ChannelCfg(BATTERY_ADC_CHANNEL);
-	board_battery_mv();	/* the noise seeds board_random */
 }
 
+/* The ADC only gets power while it is needed. Its noise seeds board_random. */
 uint16_t board_battery_mv(void)
 {
 	int32_t sum = 0;
 
+	R8_ADC_CFG |= RB_ADC_POWER_ON;
+	DelayUs(100);	/* until it has settled */
 	for (int i = 0; i < BATTERY_SAMPLES; i++) {
 		uint16_t value = ADC_ExcutSingleConver();
 
 		stir(value);
 		sum += value + adc_offset;
 	}
+	R8_ADC_CFG &= ~RB_ADC_POWER_ON;
 	if (sum < 0)
 		sum = 0;
 	return (uint16_t)((uint64_t)sum * ADC_RANGE_MV * (DIVIDER_HIGH + DIVIDER_LOW) / DIVIDER_LOW /
@@ -205,8 +208,7 @@ void board_power_off(void)
 	/* Any interrupt would end the sleep at once. */
 	radio_lock();
 	radio_off();
-	PFIC_DisableIRQ(USB_IRQn);
-	R8_USB_CTRL = 0;	/* leaves the bus: the host would wait for answers */
+	usb_off();	/* the host would wait for answers */
 	leds_pause();
 	PFIC_DisableIRQ(TMR0_IRQn);
 	clock_power_off();
@@ -333,7 +335,7 @@ void board_install(uint32_t from, uint32_t len)
 
 	leds_pause();
 	SYS_DisableAllIrq(&enabled);
-	R8_USB_CTRL = 0;	/* leaves the bus, so that the host notices the restart */
+	usb_off();	/* so that the host notices the restart */
 	replace_firmware(from, len);
 }
 
@@ -357,10 +359,30 @@ void board_init(void)
 	board_feed_watchdog();
 }
 
+static volatile bool woken;
+
+__HIGH_CODE
+void board_wake(void)
+{
+	woken = true;
+}
+
+/* The LED interrupt ends a __WFI up to 30 times in a millisecond. If the main loop ran
+ * every time, that would take more power than drawing the picture. */
+__HIGH_CODE
+static void sleep(void)
+{
+	uint32_t began_at = (uint32_t)SysTick->CNT;
+
+	while (!woken && (uint32_t)SysTick->CNT - began_at < FREQ_SYS / 1000)
+		__WFI();
+	woken = false;
+}
+
 void board_poll(void)
 {
 	board_feed_watchdog();
 	clock_poll();
-	/* The LED interrupt ends this within a few milliseconds. */
-	__WFI();
+	usb_poll();
+	sleep();
 }
