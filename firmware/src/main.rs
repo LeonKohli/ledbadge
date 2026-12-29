@@ -38,6 +38,9 @@ extern "C" fn main() -> ! {
         while let Some((address, rssi)) = board.heard() {
             badge.heard(address, rssi);
         }
+        while let Some((address, beacon)) = board.heard_beacon() {
+            badge.heard_beacon(address, beacon);
+        }
         if let Some(button) = board.button() {
             badge.press(&mut board, button);
         }

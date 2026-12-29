@@ -1,8 +1,10 @@
 //! A small Bluetooth Low Energy stack in the peripheral role: one phone
 //! connects, writes requests, and receives the responses as notifications.
-//! Without a connection the badge can also scan for devices nearby.
+//! Without a connection the badge can also scan for devices nearby, or share a
+//! clock with other badges.
 //!
 //! - `advertising` sends advertisements until a phone connects.
+//! - `beacon` is what badges send to each other.
 //! - `link` is the link layer of a connection: connection events, channel
 //!   hopping, acknowledgments and LL control PDUs.
 //! - `l2cap` splits messages into packets and joins them again.
@@ -22,6 +24,7 @@
 #![forbid(unsafe_code)]
 
 mod advertising;
+mod beacon;
 mod bonds;
 mod cipher;
 mod crypto;
@@ -40,6 +43,7 @@ use link::Connection;
 use queue::Queue;
 use radio::ADVERTISING_CHANNELS;
 
+pub use beacon::{BEACON_DATA, Beacon};
 pub use bonds::BONDS_LEN;
 pub use cipher::MAX_SEALED;
 pub use gatt::PACKET;
@@ -60,6 +64,9 @@ pub enum Mode {
     Paired,
     /// Lets any phone connect and pair.
     Pairing,
+    /// Sends the beacon from `set_beacon`, and collects others for
+    /// `heard_beacon`.
+    Together,
 }
 
 /// Address and signal strength of an advertisement from another device.
@@ -75,6 +82,7 @@ enum State {
         channel: usize,
     },
     Advertising(Advertising),
+    Together,
     Connected(Connection),
     /// The badge stays silent until the main loop has seen the disconnect.
     /// Otherwise a new phone could inherit the permissions of the old one.
@@ -91,6 +99,10 @@ pub struct Ble {
     was_encrypted: bool,
     l2cap: L2cap,
     adverts: Queue<Advert, 16>,
+    /// The beacon to send, and when it was set.
+    beacon: (Beacon, Time),
+    /// The addresses and beacons of other badges, and when they arrived.
+    beacons: Queue<([u8; 6], Beacon, Time), 8>,
 }
 
 impl Ble {
@@ -102,6 +114,8 @@ impl Ble {
             was_encrypted: false,
             l2cap: L2cap::new(),
             adverts: Queue::new(Advert { address: [0; 6], rssi: 0 }),
+            beacon: (Beacon::EMPTY, Time(0)),
+            beacons: Queue::new(([0; 6], Beacon::EMPTY, Time(0))),
         }
     }
 
@@ -165,6 +179,16 @@ impl Ble {
         self.l2cap.gatt.battery_level = percent;
     }
 
+    /// The two digits in the name that phones see, while any may connect.
+    pub fn pairing_number(&self) -> Option<u8> {
+        match &self.state {
+            State::Advertising(advertising) if self.mode == Mode::Pairing => {
+                Some(advertising::number(advertising.address))
+            }
+            _ => None,
+        }
+    }
+
     /// Six digits, as long as the user has to compare them with the ones on the
     /// phone.
     pub fn pairing_code(&self) -> Option<u32> {
@@ -215,6 +239,18 @@ impl Ble {
         self.adverts.pop()
     }
 
+    /// Replaces the beacon for `Mode::Together`. Its time is the one now.
+    pub fn set_beacon(&mut self, radio: &impl Radio, beacon: Beacon) {
+        self.beacon = (beacon, radio.now());
+    }
+
+    /// The next beacon of another badge, with the time that it has now, and the
+    /// address of that badge.
+    pub fn heard_beacon(&mut self, radio: &impl Radio) -> Option<([u8; 6], Beacon)> {
+        let (address, beacon, at) = self.beacons.pop()?;
+        Some((address, beacon.after(at, radio.now())))
+    }
+
     /// A packet was sent, which ended at `at`.
     pub fn sent(&mut self, radio: &mut impl Radio, at: Time) {
         match &mut self.state {
@@ -224,6 +260,7 @@ impl Ble {
                     self.end(radio);
                 }
             }
+            State::Together => beacon::listen(radio),
             State::Off | State::Ended | State::Scanning { .. } => radio.stop(),
         }
     }
@@ -238,6 +275,12 @@ impl Ble {
                     self.adverts.push(advert);
                 }
                 radio.start_listening(Channel::advertising(*channel));
+            }
+            State::Together => {
+                if let Some((address, beacon)) = pdu.and_then(Beacon::parse) {
+                    self.beacons.push((address, beacon, at));
+                }
+                beacon::listen(radio);
             }
             State::Advertising(advertising) => {
                 let bonds = &self.l2cap.pairing.bonds;
@@ -264,6 +307,12 @@ impl Ble {
                 *channel = (*channel + 1) % ADVERTISING_CHANNELS.len();
                 radio.start_listening(Channel::advertising(*channel));
                 radio.set_alarm(radio.now().plus(SCAN_TIME));
+            }
+            State::Together => {
+                let sender = self.own_address(radio);
+                let (beacon, set_at) = self.beacon;
+                beacon.after(set_at, radio.now()).send(radio, sender);
+                beacon::schedule(radio);
             }
             State::Advertising(advertising) => {
                 advertising.alarm_fired(radio);
@@ -306,13 +355,22 @@ impl Ble {
                 radio.set_alarm(radio.now().plus(SCAN_TIME));
                 State::Scanning { channel: 0 }
             }
+            Mode::Together => {
+                self.beacons.clear();
+                beacon::listen(radio);
+                beacon::schedule(radio);
+                State::Together
+            }
         }
     }
 
-    fn advertise(&mut self, radio: &mut impl Radio) -> State {
+    fn own_address(&mut self, radio: &mut impl Radio) -> Address {
         let identity_key = self.l2cap.pairing.bonds.identity_key;
-        let (address, _) =
-            *self.address.get_or_insert_with(|| (Address::private(radio, &identity_key), radio.now()));
+        self.address.get_or_insert_with(|| (Address::private(radio, &identity_key), radio.now())).0
+    }
+
+    fn advertise(&mut self, radio: &mut impl Radio) -> State {
+        let address = self.own_address(radio);
         State::Advertising(Advertising::start(radio, address, self.mode == Mode::Pairing))
     }
 }

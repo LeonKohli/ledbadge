@@ -30,4 +30,4 @@ pub use badge::Badge;
 pub use canvas::{FRAME_BYTES, HEIGHT, Levels, WIDTH};
 pub use effect::EFFECTS;
 pub use pattern::INPUTS;
-pub use platform::{Battery, Button, Link, Platform, RadioMode};
+pub use platform::{Battery, Beacon, Button, Link, Platform, RadioMode};

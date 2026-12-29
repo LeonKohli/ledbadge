@@ -7,3 +7,4 @@ mod firmware;
 mod objects;
 mod pairing;
 mod rig;
+mod together;

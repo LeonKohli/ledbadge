@@ -40,7 +40,7 @@ fn a_chosen_scene_comes_back_when_the_badge_is_switched_on_or_the_menu_closes() 
     assert_ne!(rig.lit(1020), HEIGHT);
     assert_eq!(rig.lit(60_000), HEIGHT);
 
-    rig.press(Button::Both);
+    rig.press(Button::Off);
     rig.wait(20);
     rig.restart();
     assert_eq!(rig.lit(100), HEIGHT);
@@ -49,10 +49,26 @@ fn a_chosen_scene_comes_back_when_the_badge_is_switched_on_or_the_menu_closes() 
     rig.press(Button::TopLong);
     rig.press(Button::TopLong);
     rig.wait(20);
-    rig.press(Button::Both);
+    rig.press(Button::Off);
     rig.wait(20);
     rig.restart();
     assert_eq!(rig.lit(200), 2 * HEIGHT);
+}
+
+#[test]
+fn a_look_at_bad_apple_does_not_replace_the_name_unless_the_side_button_keeps_it() {
+    const BAD_APPLE_ENTRY: u8 = 9;
+    const BAD_APPLE: u8 = 254;
+    for (buttons, start_scene) in [(&[][..], 0), (&[Button::Side], BAD_APPLE)] {
+        let mut rig = Rig::new();
+        rig.usb(Command::Open, &[BAD_APPLE_ENTRY]);
+        rig.wait(20);
+        for &button in buttons {
+            rig.press(button);
+        }
+        rig.wait(20);
+        assert_eq!(rig.usb(Command::GetSettings, &[])[5], start_scene);
+    }
 }
 
 #[test]

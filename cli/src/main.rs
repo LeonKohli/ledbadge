@@ -18,7 +18,7 @@ badge try FORMULA        show a pattern without storing it
 badge input SECONDS      send the numbers from each line of the standard input
                          to in(0), in(1)... and keep them for SECONDS
 badge say TEXT           show a text once, then go on
-badge press BUTTON       0 top, 1 top long, 2 side, 3 side long, 4 both
+badge press BUTTON       0 top, 1 top long, 2 side, 3 side long, 4 off
 badge screen             print what the badge shows
 badge stream FRAMES      send test frames and measure the frame rate";
 

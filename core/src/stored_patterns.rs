@@ -63,12 +63,12 @@ fn lines(platform: &dyn Platform) -> impl Iterator<Item = Line> {
     })
 }
 
-/// Calls `show` with the title of the formula in line `index`, if it has one.
+/// Calls `show` with the title of the formula in line `index`, if there is such a line.
 pub fn with_title(platform: &dyn Platform, index: u8, show: impl FnOnce(&str)) {
     if let Some(line) = lines(platform).nth(usize::from(index))
-        && let Some(title) = line.text().and_then(|text| pattern::title(text).0)
+        && let Some(text) = line.text()
     {
-        show(title);
+        show(pattern::title(text).0.unwrap_or("Pattern"));
     }
 }
 

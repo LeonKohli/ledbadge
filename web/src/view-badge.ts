@@ -8,9 +8,12 @@ import { change, state } from "./state.ts";
 const BRIGHTNESSES = ["Low", "Medium", "High", "Full"];
 
 const BUTTONS = [
-  ["Top", "Next page of your name", "Menu"],
-  ["Side", "Next effect behind your name", "Brightness"],
-  ["Both", "", "Off. The top button switches it on again."],
+  [
+    "Top",
+    "Next page of your name. If it has only one, the menu",
+    "Menu. After three seconds, off. A press switches it on again.",
+  ],
+  ["Side", "Next effect behind your name. After a pause, the plain name", "Darker, then brighter again"],
 ] as const;
 
 const INTERRUPTED =

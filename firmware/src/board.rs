@@ -4,7 +4,7 @@
 use crate::radio;
 use badge_ble::{BONDS_LEN, Ble, KeyPair, KeyResult, KeyTask, Mode};
 use badge_core::{
-    Battery, Button, Levels, Link, Platform, RadioMode,
+    Battery, Beacon, Button, Levels, Link, Platform, RadioMode,
     protocol::{PACKET, Stream},
     storage::{self, FLASH_SIZE, Object},
 };
@@ -133,6 +133,18 @@ impl Board {
     pub fn heard(&mut self) -> Option<([u8; 6], i8)> {
         radio::with(|ble, _| ble.heard()).map(|advert| (advert.address, advert.rssi))
     }
+
+    /// The address and beacon of a badge nearby.
+    pub fn heard_beacon(&mut self) -> Option<([u8; 6], Beacon)> {
+        let (address, badge_ble::Beacon { time, data }) = radio::with(|ble, radio| ble.heard_beacon(radio))?;
+        Some((address, Beacon { time: time.wrapping_add(self.until_frame()), data }))
+    }
+
+    /// The milliseconds from now to the time of the frame. If that is over, they wrap
+    /// around.
+    fn until_frame(&self) -> u32 {
+        self.now.wrapping_sub(self.millis())
+    }
 }
 
 fn calculate(task: &KeyTask) -> KeyResult {
@@ -189,7 +201,7 @@ impl Platform for Board {
         let mut millis = 0;
         let is_set = c::clock_get(&mut millis);
         // Patterns move with the clock, so it has to go on as evenly as the frames.
-        let until_frame = self.now.wrapping_sub(self.millis()) as i32;
+        let until_frame = self.until_frame() as i32;
         is_set.then(|| millis.saturating_add_signed(until_frame.into()))
     }
 
@@ -213,8 +225,18 @@ impl Platform for Board {
             RadioMode::Scan => Mode::Scan,
             RadioMode::Paired => Mode::Paired,
             RadioMode::Pairing => Mode::Pairing,
+            RadioMode::Together => Mode::Together,
         };
         radio::with(|ble, radio| ble.set_mode(radio, mode));
+    }
+
+    fn set_beacon(&mut self, Beacon { time, data }: Beacon) {
+        let time = time.wrapping_sub(self.until_frame());
+        radio::with(|ble, radio| ble.set_beacon(radio, badge_ble::Beacon { time, data }));
+    }
+
+    fn pairing_number(&mut self) -> Option<u8> {
+        radio::with(|ble, _| ble.pairing_number())
     }
 
     fn pairing_code(&mut self) -> Option<u32> {

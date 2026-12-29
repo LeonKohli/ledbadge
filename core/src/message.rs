@@ -25,8 +25,9 @@ impl Message {
         Some(())
     }
 
-    pub fn end(&mut self) {
-        self.since = None;
+    /// Returns whether there was one.
+    pub fn end(&mut self) -> bool {
+        self.since.take().is_some()
     }
 
     /// Returns false if there is no message, or if it is over.

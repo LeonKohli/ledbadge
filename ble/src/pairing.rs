@@ -200,6 +200,11 @@ impl Pairing {
         }
     }
 
+    /// Whether the phone has started to pair and is not done.
+    pub fn is_pairing(&self) -> bool {
+        self.step != Step::Request
+    }
+
     pub fn code(&self) -> Option<u32> {
         self.exchange.code
     }

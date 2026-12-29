@@ -4,10 +4,13 @@ use crate::font;
 use crate::math;
 use crate::motion::{ENTER_MILLIS, Entrance, LEAVE_MILLIS, Phase};
 use crate::name_pages::{self, Page, TextEffect};
-use crate::scene::{self, ALL_IN_TURN, NOTHING, Scene, TURN_MILLIS};
+use crate::scene::{self, ALL_IN_TURN, NOTHING, Scene, TITLE_MILLIS, TURN_MILLIS};
 
 const SCROLL_MILLIS: u32 = 40;
-const WELCOME: &str = "Hello! Set your name in the web app";
+/// After this long without a press, the side button switches the scene off instead of
+/// going to the next one, because the way through all scenes is long.
+const BROWSE_MILLIS: u32 = 4000;
+const WELCOME: &str = "Hello! Hold the top button for the menu - Set your name at ledbadge.vercel.app";
 
 /// Shows the pages of the name one after the other.
 #[derive(Default)]
@@ -57,6 +60,10 @@ pub struct NameTag {
     backdrop: u8,
     number: u8,
     since: u32,
+    /// When the side button was pressed last. The title of the scene is shown then.
+    chosen_at: Option<u32>,
+    /// The scene that the side button switched off. The next press goes on from there.
+    left_at: u8,
     scene: Scene,
 }
 
@@ -67,6 +74,8 @@ impl NameTag {
             backdrop: NOTHING,
             number: NOTHING,
             since: 0,
+            chosen_at: None,
+            left_at: NOTHING,
             scene: Scene::Nothing,
         }
     }
@@ -84,15 +93,31 @@ impl App for NameTag {
             (self.backdrop, self.since) = (backdrop, context.now);
             self.scene = Scene::load(context.platform, self.number);
         }
+        self.chosen_at.take_if(|at| context.now.wrapping_sub(*at) > BROWSE_MILLIS);
+        if self.chosen_at.is_some_and(|at| context.now.wrapping_sub(at) <= TITLE_MILLIS) {
+            scene::draw_title(context, backdrop);
+            return;
+        }
         self.pages.draw(context);
         self.scene.draw(context, true);
     }
 
     fn press(&mut self, context: &mut Context, press: Press) -> Option<Screen> {
         if press == Press::Side {
-            context.settings.backdrop = scene::after(context.platform, context.settings.backdrop);
-        } else {
+            let backdrop = &mut context.settings.backdrop;
+            if *backdrop == NOTHING {
+                *backdrop = scene::after(context.platform, core::mem::take(&mut self.left_at));
+            } else if self.chosen_at.is_some() {
+                *backdrop = scene::after(context.platform, *backdrop);
+            } else {
+                self.left_at = *backdrop;
+                *backdrop = NOTHING;
+            }
+            self.chosen_at = Some(context.now);
+        } else if name_pages::page_count(context.platform) > 1 {
             self.pages.turn(context);
+        } else {
+            return Some(Screen::menu());
         }
         None
     }

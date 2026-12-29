@@ -6,7 +6,7 @@ import { Button } from "./protocol.ts";
 
 /** As in firmware/board/board.c. */
 const LONG_PRESS_MILLIS = 500;
-const BOTH_PRESS_MILLIS = 1000;
+const OFF_PRESS_MILLIS = 3000;
 /** Someone who strokes this far without a pause means it. A pointer that only passes by moves less. */
 const STROKE_WIDTHS = 0.9;
 const STROKE_PAUSE_MILLIS = 700;
@@ -61,60 +61,60 @@ function followPointer(leds: Leds): void {
   addEventListener("pointermove", feel, { passive: true });
 }
 
-/** Tells short, long and double presses apart as the firmware does. */
+/** Tells short and long presses apart as the firmware does. */
 function initButtons(onPress: (button: Button) => void): void {
-  const pressed = new Set<HTMLElement>();
-  let holding: ReturnType<typeof setTimeout> | undefined;
-  /** Whether letting go does nothing any more. */
-  let isUsed = false;
-
-  const press = (key: HTMLElement, long: Button): void => {
-    if (pressed.has(key)) return;
-    pressed.add(key);
-    key.dataset.down = "";
-    clearTimeout(holding);
-    const areBoth = pressed.size > 1;
-    isUsed = areBoth;
-    const hold = (): void => {
-      isUsed = true;
-      onPress(areBoth ? Button.Both : long);
-    };
-    holding = setTimeout(hold, areBoth ? BOTH_PRESS_MILLIS : LONG_PRESS_MILLIS);
-  };
-  const release = (key: HTMLElement, short: Button | null): void => {
-    if (!pressed.delete(key)) return;
-    delete key.dataset.down;
-    clearTimeout(holding);
-    if (!isUsed && short !== null) onPress(short);
-  };
-
   for (const { id, short, long } of [
     { id: "key-top", short: Button.Top, long: Button.TopLong },
     { id: "key-side", short: Button.Side, long: Button.SideLong },
   ]) {
     const key = byId(id, HTMLButtonElement);
+    let isDown = false;
+    /** Whether letting go does nothing any more. */
+    let isUsed = false;
+    let holding: ReturnType<typeof setTimeout> | undefined;
+
+    const press = (): void => {
+      if (isDown) return;
+      isDown = true;
+      isUsed = false;
+      key.dataset.down = "";
+      holding = setTimeout(() => {
+        isUsed = true;
+        onPress(long);
+        if (long !== Button.TopLong) return;
+        holding = setTimeout(() => onPress(Button.Off), OFF_PRESS_MILLIS - LONG_PRESS_MILLIS);
+      }, LONG_PRESS_MILLIS);
+    };
+    const release = (button: Button | null): void => {
+      if (!isDown) return;
+      isDown = false;
+      delete key.dataset.down;
+      clearTimeout(holding);
+      if (!isUsed && button !== null) onPress(button);
+    };
+
     const isPressKey = (event: KeyboardEvent): boolean => event.key === "Enter" || event.key === " ";
     key.addEventListener("pointerdown", (event) => {
-      press(key, long);
+      press();
       key.setPointerCapture(event.pointerId);
     });
-    key.addEventListener("pointerup", () => release(key, short));
-    key.addEventListener("pointercancel", () => release(key, null));
+    key.addEventListener("pointerup", () => release(short));
+    key.addEventListener("pointercancel", () => release(null));
     key.addEventListener("keydown", (event) => {
       if (!isPressKey(event)) return;
       event.preventDefault();
-      press(key, long);
+      press();
     });
     key.addEventListener("keyup", (event) => {
       if (!isPressKey(event)) return;
       event.preventDefault();
-      release(key, short);
+      release(short);
     });
     // Screen readers click without a pointer or a key.
     key.addEventListener("click", ({ detail }) => {
       if (detail === 0) onPress(short);
     });
-    key.addEventListener("blur", () => release(key, null));
+    key.addEventListener("blur", () => release(null));
     // A long touch would open the menu of the browser.
     key.addEventListener("contextmenu", (event) => event.preventDefault());
   }

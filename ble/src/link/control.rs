@@ -36,9 +36,11 @@ mod opcode {
     pub const LL_LENGTH_RSP: u8 = 0x15;
 }
 
-/// How long a phone may stay without encrypting. It would keep others from
-/// connecting.
-const MAX_UNENCRYPTED: u32 = 60_000 * MILLISECOND;
+/// How long a phone may stay without encrypting. It keeps others from connecting,
+/// so only one that is pairing gets the time that its user needs to compare the
+/// digits.
+const MAX_UNENCRYPTED: u32 = 15_000 * MILLISECOND;
+const MAX_PAIRING: u32 = 60_000 * MILLISECOND;
 
 /// The optional features that the badge supports, Core Vol 6 Part B 4.6.
 const LE_ENCRYPTION: u8 = 1 << 0;
@@ -125,7 +127,8 @@ impl Connection {
     pub(super) fn end_event(&mut self, radio: &mut impl Radio, l2cap: &mut L2cap) -> bool {
         radio.stop();
         let age = self.last_anchor.since(self.opened_at);
-        if !self.is_encrypted() && age > MAX_UNENCRYPTED {
+        let max_age = if l2cap.pairing.is_pairing() { MAX_PAIRING } else { MAX_UNENCRYPTED };
+        if !self.is_encrypted() && age > max_age {
             return false;
         }
         let is_settled = self.is_established && age > 1000 * MILLISECOND;

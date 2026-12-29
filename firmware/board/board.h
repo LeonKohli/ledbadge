@@ -19,7 +19,7 @@ enum board_button {
 	BUTTON_TOP_LONG,
 	BUTTON_SIDE,
 	BUTTON_SIDE_LONG,
-	BUTTON_BOTH,
+	BUTTON_OFF,
 };
 
 void board_init(void);

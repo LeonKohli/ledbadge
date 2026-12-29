@@ -39,25 +39,30 @@ stays dark, repeat these steps.
 
 | Button | Press | Hold |
 | --- | --- | --- |
-| Top | next page of the name | menu |
-| Side | next effect | brightness |
-| Both | | off; the top button switches it on again |
+| Top | next page of the name; if it has only one, the menu | menu; after three seconds, off |
+| Side | next effect; after a pause, the plain name | darker, then brighter again |
+
+A press of the top button switches the badge on again. In the menu, the top button
+goes to the next entry and the side button opens it. **Effects** there runs effects
+without the name: the top button goes to the next one, and the side button stays on it.
 
 When the battery is low, the display gets darker. Updates need some charge or the
 cable.
 
 To pair a phone or computer, open **Phone** in the menu and connect in the web
-app. Your device and the badge then show the same six digits. Confirm them on
-your device, and with the side button on the badge. From then on, they connect
-without digits. The badge remembers the last four devices.
+app. Choose the badge with the number that yours shows. Your device and the badge
+then show the same six digits. Confirm them on your device, and with the side
+button on the badge. From then on, they connect without digits. The badge
+remembers the last four devices.
 
 The connection is encrypted with standard Bluetooth pairing (LE Secure
 Connections), and only paired devices can connect. In **Phone**, the side button
-switches Bluetooth off and on.
+switches Bluetooth off and on, once the badge shows what it does.
 
 Bluetooth needs Chrome or Edge, or the app
-[Bluefy](https://apps.apple.com/app/id1492822055) on iPhones and iPads. On Windows and Linux, pair the badge in the
-system's Bluetooth settings first. USB also works in Firefox.
+[Bluefy](https://apps.apple.com/app/id1492822055) on iPhones and iPads. On Windows
+and Linux, pair the badge in the system's Bluetooth settings first. USB also works
+in Firefox.
 
 ## Live data
 

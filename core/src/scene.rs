@@ -5,6 +5,7 @@
 //! effects in the order of `EFFECTS`, 254 is Bad Apple and 255 the stored film.
 
 use crate::apps::Context;
+use crate::canvas::FULL;
 use crate::effect::{EFFECTS, Effect};
 use crate::film::{self, Film, Source};
 use crate::pattern::Pattern;
@@ -21,6 +22,9 @@ pub const FILM: u8 = 255;
 
 /// How long each scene is shown when they take turns.
 pub const TURN_MILLIS: u32 = 15_000;
+
+/// How long the title of a scene is shown before it.
+pub const TITLE_MILLIS: u32 = 700;
 
 const LAST_EFFECT: u8 = FIRST_EFFECT + EFFECTS.len() as u8 - 1;
 
@@ -74,6 +78,21 @@ impl Scene {
             context.canvas.draw_name_in_front();
         }
     }
+}
+
+/// Also makes the title the last picture, from which a pattern continues.
+pub fn draw_title(context: &mut Context, number: u8) {
+    let canvas = &mut *context.canvas;
+    let mut show = |title: &str| canvas.text_centered(title, 2, FULL);
+    match number {
+        NOTHING => show("Plain"),
+        ALL_IN_TURN => show("All"),
+        FILM => show("Film"),
+        BAD_APPLE => show("Apple"),
+        FIRST_EFFECT..=LAST_EFFECT => show(EFFECTS[usize::from(number - FIRST_EFFECT)].1),
+        _ => stored_patterns::with_title(context.platform, number - FIRST_PATTERN, show),
+    }
+    context.canvas.last = context.canvas.columns;
 }
 
 /// The number of the next scene: first the effects, then the film, the patterns

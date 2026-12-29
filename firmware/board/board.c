@@ -18,7 +18,7 @@
 /* All in milliseconds. */
 #define DEBOUNCE 20
 #define LONG_PRESS 500
-#define BOTH_PRESS 1000
+#define OFF_PRESS 3000		/* long, because a jacket can press the button */
 #define BOOT_LOADER_PRESS 10000
 
 /* ---- time and watchdog */
@@ -173,12 +173,9 @@ int32_t board_button(void)
 	uint32_t now = board_millis();
 	int32_t top, side;
 
-	if (buttons[TOP].down && buttons[SIDE].down) {
-		buttons[TOP].used = true;
-		buttons[SIDE].used = true;
-		if (now - buttons[TOP].changed_at > BOTH_PRESS && now - buttons[SIDE].changed_at > BOTH_PRESS)
-			return BUTTON_BOTH;
-	} else if (buttons[SIDE].down && now - buttons[SIDE].changed_at > BOOT_LOADER_PRESS) {
+	if (buttons[TOP].down && now - buttons[TOP].changed_at > OFF_PRESS)
+		return BUTTON_OFF;
+	if (buttons[SIDE].down && now - buttons[SIDE].changed_at > BOOT_LOADER_PRESS) {
 		/* After any reset but one by software, the chip's boot loader runs
 		 * first, and it stays active while this button is held. */
 		leds_pause();

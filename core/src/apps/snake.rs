@@ -4,6 +4,8 @@ use crate::canvas::{FULL, HEIGHT, WIDTH};
 const CELLS: usize = WIDTH * HEIGHT;
 const MAX_LEN: usize = 128;
 const START_LEN: usize = 3;
+/// Presses that were still meant to steer do not start the next game.
+const OVER_MILLIS: u32 = 1000;
 
 /// The snake turns left with the top button and right with the side button.
 pub struct Snake {
@@ -18,7 +20,7 @@ pub struct Snake {
     turn: usize,
     food: u16,
     moved_at: u32,
-    is_over: bool,
+    over_at: Option<u32>,
 }
 
 const DIRECTIONS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -45,7 +47,7 @@ impl Snake {
             turn: 0,
             food: 0,
             moved_at: context.now,
-            is_over: false,
+            over_at: None,
         };
         snake.place_food(context);
         snake
@@ -72,7 +74,7 @@ impl Snake {
         let (dx, dy) = DIRECTIONS[self.direction];
         let next = cell(x + dx, y + dy);
         if self.parts().take(self.len - 1).any(|part| part == next) {
-            self.is_over = true;
+            self.over_at = Some(context.now);
             context.settings.snake_record = context.settings.snake_record.max(self.score());
             return;
         }
@@ -88,11 +90,11 @@ impl Snake {
 impl App for Snake {
     fn draw(&mut self, context: &mut Context) {
         let pace = 220u32.saturating_sub(self.len as u32 * 3).max(90);
-        if !self.is_over && context.now.wrapping_sub(self.moved_at) >= pace {
+        if self.over_at.is_none() && context.now.wrapping_sub(self.moved_at) >= pace {
             self.moved_at = context.now;
             self.step(context);
         }
-        if self.is_over {
+        if self.over_at.is_some() {
             let text = Text::new(format_args!("{}/{}", self.score(), context.settings.snake_record));
             context.canvas.text_centered(text.as_str(), 2, FULL);
             return;
@@ -106,8 +108,9 @@ impl App for Snake {
     }
 
     fn press(&mut self, context: &mut Context, press: Press) -> Option<Screen> {
-        if self.is_over {
-            return Some(Screen::Snake(Self::new(context)));
+        if let Some(at) = self.over_at {
+            let is_seen = context.now.wrapping_sub(at) > OVER_MILLIS;
+            return is_seen.then(|| Screen::Snake(Self::new(context)));
         }
         // The second of two quick turns would replace the first one.
         if self.turn != 0 {

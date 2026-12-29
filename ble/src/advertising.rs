@@ -1,13 +1,17 @@
 use crate::crypto::Address;
 use crate::gatt::{DEVICE_NAME, SERVICE_UUID};
 use crate::link::Connection;
-use crate::radio::{ADVERTISING_CHANNELS, Channel, MARGIN, MILLISECOND, Radio, T_IFS, Time, airtime};
+use crate::radio::{
+    ADVERTISING_CHANNELS, Channel, MARGIN, MICROSECOND, MILLISECOND, Radio, T_IFS, Time, airtime,
+};
 
-/// While the user waits for a new phone to find the badge.
-const FAST_INTERVAL: u32 = 100 * MILLISECOND;
-/// One of the intervals that Apple recommends. Longer ones save little next to the
-/// LEDs, but a computer then takes several seconds to find the badge.
-const SLOW_INTERVAL: u32 = 211 * MILLISECOND;
+/// Apple's devices expect exactly these intervals, first the fast one for a while and
+/// then a slow one: <https://developer.apple.com/library/archive/qa/qa1931/_index.html>
+const FAST_INTERVAL: u32 = 20 * MILLISECOND;
+/// Longer ones save little next to the LEDs, but where many devices send, a computer
+/// then hardly finds the badge.
+const SLOW_INTERVAL: u32 = 152_500 * MICROSECOND;
+const FAST_TIME: u32 = 30_000 * MILLISECOND;
 
 /// PDU types, the lower four bits of the header, Core Vol 6 Part B 2.3.
 const ADV_IND: u8 = 0;
@@ -32,7 +36,7 @@ const BR_EDR_NOT_SUPPORTED: u8 = 0x04;
 /// A list of [length, type, value], Core Vol 3 Part C 11. It uses all 31 bytes that
 /// an advertisement can have. Nothing is left for the answer to a scan request,
 /// which macOS does not send to a private address.
-const fn advertising_data(flags: u8) -> [u8; DATA_LEN] {
+fn advertising_data(flags: u8, name: [u8; DEVICE_NAME.len()]) -> [u8; DATA_LEN] {
     let mut data = [0; DATA_LEN];
     let (flags_part, rest) = data.split_at_mut(3);
     let (service_part, name_part) = rest.split_at_mut(2 + SERVICE_UUID.len());
@@ -42,8 +46,23 @@ const fn advertising_data(flags: u8) -> [u8; DATA_LEN] {
     service_part.split_at_mut(2).1.copy_from_slice(&SERVICE_UUID);
     name_part[0] = 1 + DEVICE_NAME.len() as u8;
     name_part[1] = COMPLETE_LOCAL_NAME;
-    name_part.split_at_mut(2).1.copy_from_slice(DEVICE_NAME);
+    name_part.split_at_mut(2).1.copy_from_slice(&name);
     data
+}
+
+/// Tells badges apart that are open to all at the same time. Two digits, which
+/// change with the address.
+pub fn number(address: Address) -> u8 {
+    address.bytes[0] % 100
+}
+
+/// As long as `DEVICE_NAME`, which has just enough room.
+fn numbered_name(address: Address) -> [u8; DEVICE_NAME.len()] {
+    let number = number(address);
+    let mut name = *b"badge 00";
+    name[6] += number / 10;
+    name[7] += number % 10;
+    name
 }
 
 enum Phase {
@@ -62,18 +81,34 @@ pub struct Advertising {
     phase: Phase,
     /// Index into `ADVERTISING_CHANNELS`.
     channel: usize,
+    /// The interval counts from the start of an advertising event.
+    event_at: Time,
+    began_at: Time,
+    is_fast: bool,
 }
 
 impl Advertising {
     /// Without `is_open_to_all`, only paired phones will be able to connect.
     pub fn start(radio: &mut impl Radio, address: Address, is_open_to_all: bool) -> Self {
-        radio.set_alarm(radio.now().plus(MILLISECOND));
-        Self { address, is_open_to_all, phase: Phase::Pause, channel: 0 }
+        let now = radio.now();
+        radio.set_alarm(now.plus(MILLISECOND));
+        Self {
+            address,
+            is_open_to_all,
+            phase: Phase::Pause,
+            channel: 0,
+            event_at: now,
+            began_at: now,
+            is_fast: true,
+        }
     }
 
     pub fn alarm_fired(&mut self, radio: &mut impl Radio) {
         match self.phase {
-            Phase::Pause => self.advertise(radio),
+            Phase::Pause => {
+                self.event_at = radio.now();
+                self.advertise(radio);
+            }
             Phase::Advertising | Phase::SendingScanResponse => self.next_channel(radio),
         }
     }
@@ -121,10 +156,18 @@ impl Advertising {
     fn advertise(&mut self, radio: &mut impl Radio) {
         self.phase = Phase::Advertising;
         let channel = Channel::advertising(self.channel);
-        let discoverable = if self.is_open_to_all { GENERAL_DISCOVERABLE } else { 0 };
-        self.send(ADV_IND, &advertising_data(discoverable | BR_EDR_NOT_SUPPORTED), |header, payload| {
-            radio.start_sending(channel, header, payload);
-        });
+        let (discoverable, name) = if self.is_open_to_all {
+            (GENERAL_DISCOVERABLE, numbered_name(self.address))
+        } else {
+            (0, *DEVICE_NAME)
+        };
+        self.send(
+            ADV_IND,
+            &advertising_data(discoverable | BR_EDR_NOT_SUPPORTED, name),
+            |header, payload| {
+                radio.start_sending(channel, header, payload);
+            },
+        );
         // Only fires if the radio never reports the packet as sent.
         radio.set_alarm(radio.now().plus(2 * MILLISECOND));
     }
@@ -136,12 +179,13 @@ impl Advertising {
         }
         radio.stop();
         self.phase = Phase::Pause;
-        let interval = if self.is_open_to_all { FAST_INTERVAL } else { SLOW_INTERVAL };
+        // While it is open to all, the user waits for a phone to find it.
+        self.is_fast &= self.is_open_to_all || self.event_at.since(self.began_at) < FAST_TIME;
+        let interval = if self.is_fast { FAST_INTERVAL } else { SLOW_INTERVAL };
         // A random delay of up to 8 ms keeps two badges from colliding again
         // and again, Core Vol 6 Part B 4.4.2.2.1.
-        let now = radio.now();
-        let delay = now.0.wrapping_mul(0x9E37_79B1) >> 18;
-        radio.set_alarm(now.plus(interval + delay));
+        let delay = radio.now().0.wrapping_mul(0x9E37_79B1) >> 18;
+        radio.set_alarm(self.event_at.plus(interval + delay));
     }
 
     /// Passes the header and payload of a PDU to `send`.

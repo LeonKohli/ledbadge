@@ -5,7 +5,7 @@
 
 use badge_core::protocol::{Command, PACKET};
 use badge_core::storage::{BLOCK, FLASH_SIZE};
-use badge_core::{Badge, Battery, Button, HEIGHT, Link, Platform, RadioMode, WIDTH};
+use badge_core::{Badge, Battery, Beacon, Button, HEIGHT, Link, Platform, RadioMode, WIDTH};
 use badge_film::{PIXELS, Settings, encode_to_fit};
 use std::cell::RefCell;
 
@@ -73,14 +73,21 @@ impl Platform for Board {
         self.pairing_since = (mode == RadioMode::Pairing).then_some(self.now);
     }
 
+    fn set_beacon(&mut self, _beacon: Beacon) {}
+
+    fn pairing_number(&mut self) -> Option<u8> {
+        self.pairing_since.map(|_| 42)
+    }
+
     /// A phone always comes after a while.
     fn pairing_code(&mut self) -> Option<u32> {
         let since = self.pairing_since?;
         (self.now.wrapping_sub(since) > PAIRING_MILLIS).then_some(482_913)
     }
 
-    fn confirm_pairing(&mut self, _are_same: bool) {
-        self.pairing_since = None;
+    /// After a no, the phone tries again.
+    fn confirm_pairing(&mut self, are_same: bool) {
+        self.pairing_since = (!are_same).then_some(self.now);
     }
 
     fn disconnect(&mut self) {}

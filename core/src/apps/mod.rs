@@ -1,25 +1,31 @@
 //! The apps, one file each.
 //!
 //! A new app needs a file here whose type implements `App`, a variant in
-//! `Screen` with its line in `Screen::app`, and an entry in `MENU`. An app that
-//! needs the radio also has a line in `Screen::radio_mode`.
+//! `Screen` with its line in `Screen::app`, an entry in `ENTRIES`, and a place in
+//! `MORE`. An app that needs the radio also has a line in `Screen::radio_mode`.
 
 mod clock;
 mod eyes;
 mod info;
+mod light;
 mod menu;
 mod name_tag;
 mod pair;
 mod scanner;
 mod slideshow;
 mod snake;
+mod together;
+
+pub use light::draw_steps;
 
 use crate::canvas::Canvas;
+use crate::film;
 use crate::pattern::{INPUTS, Pattern};
-use crate::platform::{Battery, Platform, RadioMode};
+use crate::platform::{Battery, Beacon, Platform, RadioMode};
 use crate::scene::{BAD_APPLE, FILM, FIRST_PATTERN, NOTHING};
 use crate::settings::Settings;
 use crate::storage::Object;
+use crate::stored_patterns;
 use crate::time::Time;
 
 /// What an app can work with.
@@ -30,6 +36,8 @@ pub struct Context<'a> {
     pub settings: &'a mut Settings,
     pub battery: Battery,
     pub is_phone_connected: bool,
+    /// The selected entries of `MAIN` and `MORE`.
+    pub menu_places: &'a mut [usize; 2],
     /// See `Command::Input`.
     pub inputs: &'a [i32; INPUTS],
     pub platform: &'a mut dyn Platform,
@@ -60,41 +68,76 @@ pub trait App {
 
     /// Called for every Bluetooth device heard in `RadioMode::Scan`.
     fn heard(&mut self, _now: u32, _address: [u8; 6], _rssi: i8) {}
+
+    /// Called for every beacon of another badge in `RadioMode::Together`.
+    fn heard_beacon(&mut self, _now: u32, _address: [u8; 6], _beacon: Beacon) {}
 }
 
 pub enum Screen {
     Menu(menu::Menu),
+    More(menu::Menu),
+    Light(light::Light),
     Name(name_tag::NameTag),
     Clock(clock::Clock),
     Slideshow(slideshow::Slideshow),
     Eyes(eyes::Eyes),
     Snake(snake::Snake),
     Scanner(scanner::Scanner),
+    Together(together::Together),
     Pair(pair::Pair),
     Info(info::Info),
     Off(menu::Off),
 }
 
-/// An entry of the menu.
+/// An entry of a menu.
 pub struct Entry {
     title: &'static str,
     pub open: fn(&mut Context) -> Screen,
+    /// Whether there is nothing to open, so that the menu leaves it out.
+    is_empty: fn(&dyn Platform) -> bool,
 }
 
-/// `Command::Open` refers to an entry by its position.
-pub static MENU: [Entry; 11] = [
-    Entry { title: "Name", open: |_| Screen::name() },
-    Entry { title: "Phone", open: |_| Screen::Pair(pair::Pair) },
-    Entry { title: "Scenes", open: |_| Screen::Slideshow(slideshow::Slideshow::new()) },
-    Entry { title: "Clock", open: |_| Screen::Clock(clock::Clock::new()) },
-    Entry { title: "Eyes", open: |_| Screen::Eyes(eyes::Eyes::new()) },
-    Entry { title: "Snake", open: |c| Screen::Snake(snake::Snake::new(c)) },
-    Entry { title: "Radio", open: |_| Screen::Scanner(scanner::Scanner::new()) },
-    Entry { title: "Info", open: |_| Screen::info() },
-    Entry { title: "Apps", open: |c| Screen::Slideshow(slideshow::Slideshow::of_apps(c.platform)) },
-    Entry { title: "Bad Apple", open: |_| Screen::scene(BAD_APPLE) },
-    Entry { title: "Off", open: |_| Screen::off() },
+impl Entry {
+    const fn new(title: &'static str, open: fn(&mut Context) -> Screen) -> Self {
+        Self { title, open, is_empty: |_| false }
+    }
+}
+
+/// `Command::Open` refers to an entry by its position here, so new ones go to the
+/// end. `MAIN` and `MORE` set the order on the display.
+pub static ENTRIES: [Entry; 15] = [
+    Entry::new("Name", |_| Screen::name()),
+    Entry::new("Phone", |_| Screen::Pair(pair::Pair::new())),
+    Entry::new("Effects", |c| Screen::Slideshow(slideshow::Slideshow::new(c.platform))),
+    Entry::new("Clock", |_| Screen::Clock(clock::Clock::new())),
+    Entry::new("Eyes", |_| Screen::Eyes(eyes::Eyes::new())),
+    Entry::new("Snake", |c| Screen::Snake(snake::Snake::new(c))),
+    Entry::new("Radio", |_| Screen::Scanner(scanner::Scanner::new())),
+    Entry::new("Battery", |_| Screen::info()),
+    Entry {
+        title: "Apps",
+        open: |c| Screen::Slideshow(slideshow::Slideshow::of_apps(c.platform)),
+        is_empty: |platform| stored_patterns::next(platform, NOTHING, true).is_none(),
+    },
+    Entry::new("Bad Apple", |_| Screen::Slideshow(slideshow::Slideshow::visiting(BAD_APPLE))),
+    Entry::new("Group", |c| Screen::Together(together::Together::new(c.now))),
+    Entry::new("Off", |_| Screen::off()),
+    Entry::new("More", |_| Screen::more()),
+    Entry::new("Light", |_| Screen::Light(light::Light)),
+    Entry { title: "Film", open: |_| Screen::scene(FILM), is_empty: |platform| !film::exists(platform) },
 ];
+
+/// What is needed in a hurry comes first. "Off" comes last, so that nobody opens it by
+/// miscounting. Holding the top button is quicker.
+static MAIN: [&Entry; 8] = {
+    let [name, phone, effects, _, _, _, _, battery, _, bad_apple, _, off, more, light, _] = &ENTRIES;
+    [name, phone, light, effects, bad_apple, battery, more, off]
+};
+
+static MORE: [&Entry; 7] = {
+    let [_, _, _, clock, eyes, snake, radio, _, apps, _, group, _, _, _, film] = &ENTRIES;
+    [clock, snake, eyes, film, radio, group, apps]
+};
 
 impl Screen {
     pub fn name() -> Self {
@@ -102,7 +145,11 @@ impl Screen {
     }
 
     pub fn menu() -> Self {
-        Self::Menu(menu::Menu::new())
+        Self::Menu(menu::Menu::new(&MAIN, 0))
+    }
+
+    pub fn more() -> Self {
+        Self::More(menu::Menu::new(&MORE, 1))
     }
 
     pub fn off() -> Self {
@@ -149,7 +196,7 @@ impl Screen {
     }
 
     pub fn is_menu(&self) -> bool {
-        matches!(self, Self::Menu(_))
+        matches!(self, Self::Menu(_) | Self::More(_))
     }
 
     pub fn is_off(&self) -> bool {
@@ -165,19 +212,22 @@ impl Screen {
             Self::Scanner(_) => RadioMode::Scan,
             _ if is_bluetooth_off => RadioMode::Off,
             Self::Pair(_) => RadioMode::Pairing,
+            Self::Together(_) => RadioMode::Together,
             _ => RadioMode::Paired,
         }
     }
 
     pub fn app(&mut self) -> &mut dyn App {
         match self {
-            Self::Menu(app) => app,
+            Self::Menu(app) | Self::More(app) => app,
+            Self::Light(app) => app,
             Self::Name(app) => app,
             Self::Clock(app) => app,
             Self::Slideshow(app) => app,
             Self::Eyes(app) => app,
             Self::Snake(app) => app,
             Self::Scanner(app) => app,
+            Self::Together(app) => app,
             Self::Pair(app) => app,
             Self::Info(app) => app,
             Self::Off(app) => app,

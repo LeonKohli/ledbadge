@@ -1,10 +1,10 @@
-use crate::apps::{Context, MENU, Press, Screen, Text};
+use crate::apps::{Context, ENTRIES, Press, Screen, Text, draw_steps};
 use crate::canvas::{Canvas, FRAME_BYTES, FULL, Levels, WIDTH};
 use crate::message::Message;
 use crate::pattern::{Error, INPUTS, MAX_SOURCE_BYTES, Pattern};
-use crate::platform::{Battery, Button, Link, Platform, RadioMode};
+use crate::platform::{Battery, Beacon, Button, Link, Platform, RadioMode};
 use crate::protocol::{self, CHUNK, Command, Response, Status};
-use crate::settings::{LOWEST_BRIGHTNESS, Settings};
+use crate::settings::Settings;
 use crate::storage::Object;
 use crate::uploads::Uploads;
 
@@ -25,6 +25,10 @@ const INSTALL_MILLIVOLTS: u16 = 3600;
 const MENU_MILLIS: u32 = 15_000;
 /// How long a streamed frame stays on the display if no other follows.
 const STREAM_MILLIS: u32 = 1000;
+/// How long the display shows the brightness after the side button has changed it.
+const BRIGHTNESS_MILLIS: u32 = 1000;
+/// A low battery limits the brightness to this.
+const LOW_BATTERY_BRIGHTNESS: u8 = 75;
 
 /// The whole badge. Whoever runs it calls `tick` for every frame and passes on
 /// each button press, packet and radio event.
@@ -46,11 +50,15 @@ pub struct Badge {
     is_battery_low: bool,
     radio: RadioMode,
     is_phone_connected: bool,
+    menu_places: [usize; 2],
+    /// Whether the app was opened from the second menu.
+    is_from_more: bool,
     uploads: Uploads,
     /// The formula that `Command::Try` sends in pieces.
     formula: [u8; MAX_SOURCE_BYTES],
     stream: Stream,
     message: Message,
+    brightness_changed_at: Option<u32>,
     inputs: [i32; INPUTS],
     /// When the inputs came and for how many milliseconds they count.
     inputs_since: Option<(u32, u32)>,
@@ -80,10 +88,13 @@ impl Badge {
             is_battery_low: false,
             radio: RadioMode::Off,
             is_phone_connected: false,
+            menu_places: [0; 2],
+            is_from_more: false,
             uploads: Uploads::new(),
             formula: [0; MAX_SOURCE_BYTES],
             stream: Stream { frame: [0; FRAME_BYTES], shown_at: None },
             message: Message::new(),
+            brightness_changed_at: None,
             inputs: [0; INPUTS],
             inputs_since: None,
         }
@@ -101,6 +112,10 @@ impl Badge {
         if self.screen.is_menu() && now.wrapping_sub(self.pressed_at) > MENU_MILLIS {
             self.screen = Screen::start(self.settings.start_scene);
         }
+        if matches!(self.screen, Screen::Name(_)) {
+            self.menu_places = [0; 2];
+            self.is_from_more = false;
+        }
         if let Some(scene) = self.screen.start_scene() {
             self.settings.start_scene = scene;
         }
@@ -116,30 +131,47 @@ impl Badge {
             platform.power_off();
         }
         self.draw(platform);
-        let brightness = if self.is_battery_low { LOWEST_BRIGHTNESS } else { self.settings.brightness() };
+        let limit = if self.is_battery_low { LOW_BATTERY_BRIGHTNESS } else { u8::MAX };
+        let brightness = self.settings.brightness().min(limit);
         (&self.canvas.columns, brightness)
     }
 
-    /// A long press means the same on every screen: the top button opens or
-    /// closes the menu, the side button changes the brightness, and both switch
-    /// the badge off. A short press belongs to the app.
+    /// A long press means the same on every screen: the top button goes back, from an
+    /// app to the menu that it was opened from, and from there to the name. Held for
+    /// longer, it switches the badge off. The side button changes the brightness. A
+    /// short press belongs to the app.
     pub fn press(&mut self, platform: &mut dyn Platform, button: Button) {
         self.stream.shown_at = None;
-        self.message.end();
+        let had_message = self.message.end();
+        self.brightness_changed_at = None;
         self.pressed_at = self.now;
         let press = match button {
             Button::TopLong => {
-                self.screen = if self.screen.is_menu() { Screen::name() } else { Screen::menu() };
+                self.screen = match self.screen {
+                    Screen::Menu(_) => Screen::name(),
+                    Screen::More(_) => Screen::menu(),
+                    _ if self.is_from_more => Screen::more(),
+                    _ => Screen::menu(),
+                };
                 return;
             }
-            Button::SideLong => return self.settings.next_brightness(),
-            Button::Both => {
+            Button::SideLong => {
+                self.settings.next_brightness();
+                self.brightness_changed_at = Some(self.now);
+                return;
+            }
+            Button::Off => {
                 self.screen = Screen::off();
                 return;
             }
+            // The press was meant for the message.
+            Button::Top | Button::Side if had_message => return,
             Button::Top => Press::Top,
             Button::Side => Press::Side,
         };
+        if self.screen.is_menu() {
+            self.is_from_more = matches!(self.screen, Screen::More(_));
+        }
         let (screen, mut context) = self.split(platform);
         if let Some(next) = screen.app().press(&mut context, press) {
             self.screen = next;
@@ -149,6 +181,11 @@ impl Badge {
     /// Reports a device that was heard in `RadioMode::Scan`.
     pub fn heard(&mut self, address: [u8; 6], rssi: i8) {
         self.screen.app().heard(self.now, address, rssi);
+    }
+
+    /// Reports a beacon of another badge, heard in `RadioMode::Together`.
+    pub fn heard_beacon(&mut self, address: [u8; 6], beacon: Beacon) {
+        self.screen.app().heard_beacon(self.now, address, beacon);
     }
 
     /// Reports a pointer in front of the simulated badge, see `Eyes::sensed`.
@@ -165,6 +202,7 @@ impl Badge {
             self.uploads.phone_disconnected();
         } else if self.screen.is_pairing() {
             self.screen = Screen::start(self.settings.start_scene);
+            let _ = self.message.show("Paired", self.now);
         }
     }
 
@@ -243,7 +281,10 @@ impl Badge {
             }
             Command::Try => return self.try_formula(body, response),
             Command::Open => {
-                let entry = MENU.get(usize::from(*body.first()?))?;
+                let entry = ENTRIES.get(usize::from(*body.first()?))?;
+                // The user did not come through the menu.
+                self.menu_places = [0; 2];
+                self.is_from_more = false;
                 let (_, mut context) = self.split(platform);
                 let screen = (entry.open)(&mut context);
                 self.screen = screen;
@@ -313,9 +354,12 @@ impl Badge {
             self.inputs = [0; INPUTS];
         }
         self.canvas.clear();
+        self.brightness_changed_at.take_if(|at| self.now.wrapping_sub(*at) > BRIGHTNESS_MILLIS);
         if let Some((written, total)) = self.uploads.firmware_progress(self.now) {
             // Drawing an animation would slow the upload down.
             draw_progress(&mut self.canvas, written, total);
+        } else if self.brightness_changed_at.is_some() {
+            draw_steps(&mut self.canvas, self.settings.brightness_step);
         } else if !self.message.draw(&mut self.canvas, self.now) {
             let (screen, mut context) = self.split(platform);
             screen.app().draw(&mut context);
@@ -330,6 +374,7 @@ impl Badge {
             settings: &mut self.settings,
             battery: self.battery,
             is_phone_connected: self.is_phone_connected,
+            menu_places: &mut self.menu_places,
             inputs: &self.inputs,
             platform,
         };

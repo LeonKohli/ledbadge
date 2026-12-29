@@ -263,7 +263,7 @@ fn come_and_go(now: u32, period: u32) -> i32 {
 }
 
 /// An angle that goes around once in `period` milliseconds, at most 10 000.
-fn cycle(now: u32, period: u32) -> i32 {
+pub fn cycle(now: u32, period: u32) -> i32 {
     ((now % period) * TAU as u32 / period) as i32
 }
 

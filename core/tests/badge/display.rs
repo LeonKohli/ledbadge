@@ -167,17 +167,15 @@ fn a_fast_formula_still_moves_after_hours() {
 
 #[test]
 fn every_screen_draws_and_the_menu_is_always_reachable() {
-    /// All entries of the menu but the last, which switches the badge off.
-    const SCREENS: u32 = 9;
+    const OFF: u8 = 11;
+    const MORE: u8 = 12;
     let mut rig = Rig::new();
     rig.usb(Command::SetTime, &220_000_000_000_u64.to_le_bytes());
     let mut now = 0;
-    for entry in 0..SCREENS {
-        rig.press(Button::TopLong);
-        for _ in 0..entry {
-            rig.press(Button::Top);
-        }
-        rig.press(Button::Side);
+    rig.press(Button::TopLong);
+    let menu = rig.frame(now);
+    for entry in (0..=MORE).filter(|&entry| entry != OFF) {
+        rig.usb(Command::Open, &[entry]);
         let mut most_lit = 0;
         for _ in 0..200 {
             now += FRAME_MILLIS as u32;
@@ -188,6 +186,9 @@ fn every_screen_draws_and_the_menu_is_always_reachable() {
             }
         }
         assert!(most_lit > 0, "entry {entry} stays dark");
+        rig.usb(Command::Open, &[entry]);
+        rig.press(Button::TopLong);
+        assert_eq!(rig.frame(now), menu, "entry {entry}");
     }
 }
 
@@ -273,5 +274,107 @@ fn the_scenes_leave_out_apps() {
         rig.press(Button::Side);
         rig.usb(Command::GetSettings, &[])[1]
     };
-    assert_eq!([after_press(&mut rig), after_press(&mut rig)], [2, 0]);
+    // The first press switches the film off.
+    assert_eq!([(); 3].map(|()| after_press(&mut rig)), [0, 2, 0]);
+}
+
+#[test]
+fn a_low_battery_never_makes_the_display_brighter() {
+    const LOW_MILLIVOLTS: u16 = 3600;
+    for step in 0..4 {
+        let [full, low] = [4000, LOW_MILLIVOLTS].map(|millivolts| {
+            let mut rig = Rig::new();
+            rig.board.millivolts = millivolts;
+            rig.usb(Command::SetSettings, &[step, 0, 0, 0, 0, 0, 0, 0]);
+            rig.badge.tick(&mut rig.board, 0).1
+        });
+        assert!(low <= full, "step {step}: {low} instead of {full}");
+    }
+}
+
+#[test]
+fn after_a_pause_the_side_button_gives_the_plain_name_back() {
+    let mut rig = Rig::new();
+    rig.set_backdrop(FIRST_EFFECT);
+    let after_press = |rig: &mut Rig| {
+        rig.press(Button::Side);
+        rig.wait(20);
+        rig.usb(Command::GetSettings, &[])[1]
+    };
+    rig.wait(20);
+    assert_eq!(after_press(&mut rig), 0);
+    assert_eq!(after_press(&mut rig), FIRST_EFFECT + 1);
+    assert_eq!(after_press(&mut rig), FIRST_EFFECT + 2);
+    rig.wait(10_000);
+    assert_eq!(after_press(&mut rig), 0);
+}
+
+#[test]
+fn the_top_button_opens_the_menu_if_there_is_no_other_page() {
+    let after_press = |button| {
+        let mut rig = Rig::new();
+        rig.store(Object::Name, &name(&[LIT_COLUMN], 0, 200));
+        rig.press(button);
+        rig.frame(20)
+    };
+    assert_eq!(after_press(Button::Top), after_press(Button::TopLong));
+}
+
+#[test]
+fn the_menu_opens_where_it_was_left_until_the_name_is_shown() {
+    const PRESSES_TO_MORE: usize = 6;
+    let mut rig = Rig::new();
+    let mut after = |buttons: &[Button]| {
+        for &button in buttons {
+            rig.press(button);
+            rig.wait(20);
+        }
+        rig.frame(rig.now())
+    };
+    let name = after(&[Button::TopLong]);
+    let more = after(&[Button::Top; PRESSES_TO_MORE]);
+    let second = after(&[Button::Side, Button::Top]);
+    assert!(more != name && second != more);
+
+    // Out of the app, to the menu that it was opened from.
+    assert!(after(&[Button::Side, Button::TopLong]) == second);
+    // Holding the button goes back one menu, and from there to the name.
+    assert!(after(&[Button::TopLong]) == more);
+    assert!(after(&[Button::TopLong, Button::TopLong]) == name);
+}
+
+#[test]
+fn the_side_button_makes_it_darker_and_then_brighter_without_a_jump() {
+    let mut rig = Rig::new();
+    let steps = [(); 7].map(|()| {
+        rig.press(Button::SideLong);
+        rig.usb(Command::GetSettings, &[])[0]
+    });
+    assert_eq!(steps, [1, 0, 1, 2, 3, 2, 1]);
+}
+
+#[test]
+fn the_effects_in_the_menu_never_show_the_name() {
+    const EFFECTS_ENTRY: u8 = 2;
+    // Also after the side button has kept one of them.
+    for is_kept in [false, true] {
+        let [narrow, wide] = [1, 30].map(|width| {
+            let mut rig = Rig::new();
+            rig.store(Object::Patterns, b"n\nx/44");
+            rig.store(Object::Name, &name(&vec![LIT_COLUMN; width], 0, 200));
+            rig.usb(Command::Open, &[EFFECTS_ENTRY]);
+            if is_kept {
+                rig.press(Button::Side);
+            }
+            // More than one round through all scenes.
+            [(); 20].map(|()| {
+                rig.wait(20);
+                rig.wait(1000);
+                let frame = rig.frame(rig.now() + 20);
+                rig.press(Button::Top);
+                frame
+            })
+        });
+        assert!(narrow == wide, "is_kept: {is_kept}");
+    }
 }

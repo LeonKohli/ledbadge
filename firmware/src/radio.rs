@@ -129,7 +129,8 @@ extern "C" fn ble_received(at: u32, pdu: *const u8, len: u32, rssi: i8) {
     // SAFETY: board/radio.c passes its receive buffer, which holds `len` bytes.
     // The radio writes to it again when the next packet arrives. In a connection
     // that is after the reply was sent, and this function has long returned. A
-    // scan starts to listen again in here, but does not read the PDU after that.
+    // scan and `Mode::Together` start to listen again in here, but do not read the
+    // PDU after that.
     let pdu = unsafe { core::slice::from_raw_parts(pdu, len as usize) };
     // SAFETY: as in `ble_sent`.
     unsafe { in_interrupt(|ble, radio| ble.received(radio, Time(at), (len > 0).then_some(pdu), rssi)) }

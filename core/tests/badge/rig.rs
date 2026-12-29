@@ -1,6 +1,6 @@
 use badge_core::protocol::{CHUNK, Command, Status};
 use badge_core::storage::{BLOCK, FLASH_SIZE, Object, crc32};
-use badge_core::{Badge, Battery, Button, Levels, Link, Platform, RadioMode};
+use badge_core::{Badge, Battery, Beacon, Button, Levels, Link, Platform, RadioMode};
 
 /// `leds_show` rounds lower levels down to dark, even at full brightness.
 const VISIBLE_LEVEL: u8 = 12;
@@ -11,6 +11,7 @@ pub struct Board {
     clock_offset: Option<u64>,
     random_state: u32,
     pub radio: RadioMode,
+    pub beacon: Option<Beacon>,
     pub pairing_code: Option<u32>,
     pub pairing_answer: Option<bool>,
     pub installed: Option<u32>,
@@ -81,6 +82,14 @@ impl Platform for Board {
         self.radio = mode;
     }
 
+    fn set_beacon(&mut self, beacon: Beacon) {
+        self.beacon = Some(beacon);
+    }
+
+    fn pairing_number(&mut self) -> Option<u8> {
+        None
+    }
+
     fn pairing_code(&mut self) -> Option<u32> {
         self.pairing_code
     }
@@ -111,6 +120,7 @@ impl Rig {
             clock_offset: None,
             random_state: 0x2f6e_2b1d,
             radio: RadioMode::Off,
+            beacon: None,
             pairing_code: None,
             pairing_answer: None,
             installed: None,

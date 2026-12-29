@@ -8,7 +8,7 @@ use aes::{
     Aes128,
     cipher::{BlockCipherEncrypt, KeyInit},
 };
-use badge_ble::{Ble, Block, Channel, KeyPair, KeyResult, KeyTask, Mode, Radio, Time};
+use badge_ble::{Beacon, Ble, Block, Channel, KeyPair, KeyResult, KeyTask, Mode, Radio, Time};
 use ccm::aead::{Aead, Payload};
 use cmac::Mac;
 use std::collections::VecDeque;
@@ -587,7 +587,8 @@ fn tells_its_name_and_service_on_all_channels_and_answers_scans() {
         let offer = badge.next_sent();
         assert_eq!(offer[..2], [0x40, 37]);
         address.copy_from_slice(&offer[2..8]);
-        assert_eq!(offer[8..], [&[2, 1, 0x06, 17, 7][..], &uuid(1), b"\x09\x09ledbadge"].concat());
+        let name = format!("{:02}", badge.ble.pairing_number().unwrap()).into_bytes();
+        assert_eq!(offer[8..], [&[2, 1, 0x06, 17, 7][..], &uuid(1), b"\x09\x09badge ", &name].concat());
         let channel = badge.air.channel.unwrap();
         assert_eq!((channel.access_address, channel.crc_init), (ADVERTISING_ACCESS_ADDRESS, 0x55_5555));
         channels.push(channel.index);
@@ -819,6 +820,8 @@ fn a_phone_can_pair_after_another_one_left_in_the_middle() {
     phone.send_to(6, &[4; 17]);
     phone.next_from(&mut badge, 6);
     badge.calculate();
+    // The user takes a while to compare the digits: 1200 events are 36 seconds.
+    phone.hold_events(&mut badge, 1200);
     assert!(badge.ble.pairing_code().is_some());
 
     badge.wait_until(badge.air.now.wrapping_add(5 * SECOND));
@@ -844,7 +847,7 @@ fn a_phone_that_is_not_paired_can_do_nothing() {
 
     // It would keep others from connecting.
     while badge.ble.is_connected() {
-        assert!(u32::from(phone.event) * phone.interval < 61 * SECOND);
+        assert!(u32::from(phone.event) * phone.interval < 16 * SECOND);
         phone.hold_event(&mut badge);
     }
 }
@@ -936,4 +939,27 @@ fn reports_devices_that_it_hears_on_each_channel() {
     assert_eq!(channels, [37, 38, 39]);
     badge.ble.set_mode(&mut badge.air, Mode::Off);
     assert_eq!(badge.air.doing, Doing::Nothing);
+}
+
+#[test]
+fn a_beacon_keeps_its_time_while_it_waits_and_travels() {
+    let mut sender = Badge::new(Mode::Together);
+    let mut receiver = Badge::new(Mode::Together);
+    let set_at = sender.air.now;
+    sender.ble.set_beacon(&sender.air, Beacon { time: u32::MAX - 20, data: [1, 2, 3, 4, 5, 6, 7, 8] });
+    let pdu = sender.next_sent();
+    assert_eq!(sender.air.channel, receiver.air.channel);
+    let waited = (sender.air.now.wrapping_sub(set_at)) / (1000 * MICROSECOND);
+    sender.finish_sending(pdu.len() - 2);
+    assert_eq!(sender.air.doing, Doing::Listening);
+
+    let foreign = [&[0x42, 9, 1, 2, 3, 4, 5, 6][..], &[2, 1, 6]].concat();
+    assert_eq!(receiver.hear(&foreign, true), None);
+    assert_eq!(receiver.ble.heard_beacon(&receiver.air), None);
+    assert_eq!(receiver.hear(&pdu, true), None);
+    receiver.air.now = receiver.air.now.wrapping_add(7000 * MICROSECOND);
+    let time = (u32::MAX - 20).wrapping_add(waited + 7);
+    let address = *pdu[2..].first_chunk().unwrap();
+    let beacon = Beacon { time, data: [1, 2, 3, 4, 5, 6, 7, 8] };
+    assert_eq!(receiver.ble.heard_beacon(&receiver.air), Some((address, beacon)));
 }

@@ -120,7 +120,7 @@ function pairingGuide(): HTMLElement {
     "Hold the top button until the menu appears.",
     "Press it briefly until “Phone” appears.",
     "Press the side button to open it.",
-    "Tap “Find badge” here and choose “ledbadge”.",
+    "Tap “Find badge” here and choose “badge” with the number that yours shows. It can also be listed as “ledbadge”.",
     "If both show the same six digits, confirm here and press the side button of the badge.",
   ].map((text) => h("li", {}, text));
   const wait = (millis: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, millis));
@@ -264,7 +264,7 @@ function showPairing(): void {
 function describeFailure(by: "bluetooth" | "usb", error: unknown): string {
   if (!(error instanceof DOMException)) return `${describeError(error)}. Try again.`;
   return by === "bluetooth"
-    ? "The badge did not connect. Open “Phone” on it and try again. If that does not help, remove “ledbadge” in the Bluetooth settings of this device."
+    ? "The badge did not connect. Open “Phone” on it and try again. If that does not help, remove the badge in the Bluetooth settings of this device."
     : "The badge did not connect. Another tab or program may be using it. On Linux, your user needs access to serial ports.";
 }
 
@@ -275,7 +275,7 @@ async function search(by: "bluetooth" | "usb"): Promise<void> {
     if (!transport) {
       openConnect(
         by === "bluetooth"
-          ? "No badge chosen. If the list was empty, open “Phone” on the badge. “Off” there means that its Bluetooth is off: press the side button. “In use” means that another device is connected to it. Also check that Bluetooth is on here and that the browser may look for nearby devices."
+          ? "No badge chosen. If yours was not in the list, open “Phone” on it and hold it close to this device. “BT off” there means that its Bluetooth is off: press the side button. “In use” means that another device is connected to it. Also check that Bluetooth is on here and that the browser may look for nearby devices."
           : "No badge chosen. If the list was empty, try another cable. Some cables only charge.",
       );
       return;

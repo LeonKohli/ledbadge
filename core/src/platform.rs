@@ -9,13 +9,13 @@ pub enum Button {
     TopLong = 1,
     Side = 2,
     SideLong = 3,
-    /// Both held for a second.
-    Both = 4,
+    /// The top button, held on after `TopLong`.
+    Off = 4,
 }
 
 impl Button {
     pub fn from_id(id: u8) -> Option<Self> {
-        [Self::Top, Self::TopLong, Self::Side, Self::SideLong, Self::Both]
+        [Self::Top, Self::TopLong, Self::Side, Self::SideLong, Self::Off]
             .into_iter()
             .find(|button| *button as u8 == id)
     }
@@ -37,6 +37,18 @@ pub enum RadioMode {
     Paired,
     /// Lets any phone connect and pair, see `Platform::pairing_code`.
     Pairing,
+    /// Sends the beacon from `Platform::set_beacon`, and listens to those of other
+    /// badges for `Badge::heard_beacon`.
+    Together,
+}
+
+/// What badges tell each other in `RadioMode::Together`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beacon {
+    /// The clock of the sender in milliseconds, at the frame that is being drawn or
+    /// was drawn last.
+    pub time: u32,
+    pub data: [u8; 8],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -78,6 +90,10 @@ pub trait Platform {
     fn battery(&mut self) -> Battery;
     fn random(&mut self) -> u32;
     fn set_radio(&mut self, mode: RadioMode);
+    fn set_beacon(&mut self, beacon: Beacon);
+    /// In `RadioMode::Pairing`, the number in the name that phones see, from 0 to
+    /// 99. `None` while the badge cannot be found.
+    fn pairing_number(&mut self) -> Option<u8>;
     /// Six digits, while a phone pairs that shows some as well. If they are the
     /// same, nobody is listening in or pretending to be the phone.
     fn pairing_code(&mut self) -> Option<u32>;

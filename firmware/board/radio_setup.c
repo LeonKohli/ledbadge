@@ -7,7 +7,9 @@
 #include "board.h"
 #include "radio_registers.h"
 
-#define POWER_0_DBM 0x12u
+/* The highest step, LL_TX_POWEER_6_DBM in CH58xBLE_LIB.h. Where many devices send,
+ * more of a weaker signal is lost. */
+#define POWER_6_DBM 0x3Du
 
 /* RFEND_Reset and RFEND_DevInit */
 static void load_rf_registers(void)
@@ -47,7 +49,7 @@ static void load_baseband_registers(void)
 {
 	BB_CONTROL |= BB_START_TX | 0x10000000;
 	BB(13) = 0x1D0;
-	BB_TX = POWER_0_DBM << 25 | 0x80010E78;
+	BB_TX = POWER_6_DBM << 25 | 0x80010E78;
 	sys_safe_access_enable();
 	R16_AUX_POWER_ADJ |= 0x10;
 	sys_safe_access_disable();

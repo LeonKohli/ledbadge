@@ -4,13 +4,16 @@ use crate::storage::{self, Object};
 
 const LEN: usize = 8;
 
-/// The display brightness at each step.
-const BRIGHTNESS: [u8; 4] = [LOWEST_BRIGHTNESS, 150, 220, 255];
-pub const LOWEST_BRIGHTNESS: u8 = 80;
+/// The display brightness at each step. To the eye, each is about twice as bright as
+/// the one before. The lowest is for dark rooms.
+const BRIGHTNESS: [u8; 4] = [40, 75, 140, 255];
+pub const BRIGHTNESS_STEPS: u8 = BRIGHTNESS.len() as u8;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Settings {
-    brightness_step: u8,
+    pub brightness_step: u8,
+    /// Where `next_brightness` goes. It is not stored.
+    gets_brighter: bool,
     /// The scene that runs with the name, by its number in `scene.rs`.
     pub backdrop: u8,
     pub snake_record: u16,
@@ -22,6 +25,7 @@ pub struct Settings {
 impl Settings {
     const DEFAULT: Self = Self {
         brightness_step: 2,
+        gets_brighter: false,
         backdrop: NOTHING,
         snake_record: 0,
         is_bluetooth_off: false,
@@ -44,7 +48,8 @@ impl Settings {
     /// The layout is part of the protocol, see `Command::GetSettings`.
     pub fn from_bytes(bytes: [u8; LEN]) -> Self {
         Self {
-            brightness_step: bytes[0].min(BRIGHTNESS.len() as u8 - 1),
+            brightness_step: bytes[0].min(BRIGHTNESS_STEPS - 1),
+            gets_brighter: false,
             backdrop: bytes[1],
             snake_record: u16::from_le_bytes([bytes[2], bytes[3]]),
             is_bluetooth_off: bytes[4] == 1,
@@ -71,7 +76,18 @@ impl Settings {
         BRIGHTNESS[usize::from(self.brightness_step)]
     }
 
+    /// Goes down step by step and then up again, because a jump from the darkest step to
+    /// the brightest would dazzle in a dark room.
     pub fn next_brightness(&mut self) {
-        self.brightness_step = (self.brightness_step + 1) % BRIGHTNESS.len() as u8;
+        match self.brightness_step {
+            0 => self.gets_brighter = true,
+            step if step == BRIGHTNESS_STEPS - 1 => self.gets_brighter = false,
+            _ => {}
+        }
+        if self.gets_brighter {
+            self.brightness_step += 1;
+        } else {
+            self.brightness_step -= 1;
+        }
     }
 }
