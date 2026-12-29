@@ -18,6 +18,11 @@ const hasSerial = "serial" in navigator && !(hasBluetooth && /Android/.test(navi
 const needsSystemPairing =
   /Windows|X11|Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
+/** An iPad says that it is a Mac. */
+const isIos =
+  /iPhone|iPad/.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
 class DialogClosedError extends Error {}
 
 /** Rejects the question that is open in the dialog, if there is one. */
@@ -39,14 +44,40 @@ function showStep(title: string, ...content: (Node | string)[]): void {
 
 /** Opens the dialog and says how to connect, or why this browser cannot. */
 export function openConnect(problem = ""): void {
-  if (!hasBluetooth && !hasSerial) {
+  if (!hasBluetooth && isIos) {
     showStep(
-      "This browser cannot connect to the badge",
+      "Connect with Bluefy",
       h(
         "p",
         {},
-        "On a phone, use Chrome on Android. On a computer, use Chrome or Edge, or Firefox with a USB cable.",
+        "Browsers on iPhones and iPads have no Bluetooth. The free browser app Bluefy adds it. Install it once, then open this page in it.",
       ),
+      h(
+        "div",
+        { className: "actions" },
+        h(
+          "a",
+          { className: "button primary", href: `bluefy://open?url=${encodeURIComponent(location.href)}` },
+          "Open in Bluefy",
+        ),
+        h(
+          "a",
+          { className: "button", href: "https://apps.apple.com/app/id1492822055" },
+          "Get Bluefy from the App Store",
+        ),
+      ),
+      h(
+        "p",
+        { className: "note" },
+        "What you design here stays in this browser and does not move to Bluefy.",
+      ),
+    );
+    return;
+  }
+  if (!hasBluetooth && !hasSerial) {
+    showStep(
+      "This browser cannot connect to the badge",
+      h("p", {}, "On Android, use Chrome. On a computer, use Chrome or Edge, or Firefox with a USB cable."),
       h("p", {}, "You can still design everything here. It stays saved in this browser."),
     );
     return;

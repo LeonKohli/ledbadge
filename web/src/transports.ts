@@ -154,7 +154,9 @@ export class Bluetooth implements Transport {
   }
 
   send(packet: Uint8Array<ArrayBuffer>): Promise<void> {
-    const write = this.#lastWrite.then(() => this.#requests.writeValueWithoutResponse(packet));
+    // Bluefy on iOS has only the older method, https://github.com/tomquist/hmjs/blob/main/CHANGELOG.md
+    const method = this.#requests.writeValueWithoutResponse ?? this.#requests.writeValue;
+    const write = this.#lastWrite.then(() => method.call(this.#requests, packet));
     this.#lastWrite = write.catch(none);
     return write;
   }

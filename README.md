@@ -55,7 +55,8 @@ The connection is encrypted with standard Bluetooth pairing (LE Secure
 Connections), and only paired devices can connect. In **Phone**, the side button
 switches Bluetooth off and on.
 
-Bluetooth needs Chrome or Edge. On Windows and Linux, pair the badge in the
+Bluetooth needs Chrome or Edge, or the app
+[Bluefy](https://apps.apple.com/app/id1492822055) on iPhones and iPads. On Windows and Linux, pair the badge in the
 system's Bluetooth settings first. USB also works in Firefox.
 
 ## Live data
