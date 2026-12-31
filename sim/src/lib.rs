@@ -164,7 +164,7 @@ impl Simulator {
         for (i, pixel) in self.pixels.iter_mut().enumerate() {
             let (x, y) = (i % WIDTH, i / WIDTH);
             let level = u32::from(levels[x][y]) * u32::from(max);
-            // As in firmware/board/leds.c.
+            // As in firmware/src/leds.rs.
             *pixel = ((level * level + 0x80_0000) >> 24) as u8;
         }
     }

@@ -8,7 +8,6 @@
 #include <stdint.h>
 
 /* build.rs defines these from the constants in Rust:
- * LED_COLS and LED_ROWS, the size of the display.
  * PACKET, the size of the USB endpoints, and of the largest request or response.
  * RADIO_MAX_PAYLOAD, the most that radio_start_sending and radio_reply take. */
 
@@ -64,12 +63,6 @@ void crypto_random(uint32_t random[4]);
 /* Needs the ADC, so it comes before the first board_battery_mv. */
 void crypto_init(void);
 
-void leds_init(void);
-void TMR0_IRQHandler(void);
-/* Takes one level per LED, column by column. Levels from 0 to 255 are
- * perceptually even steps and are scaled down so that 255 becomes max. Drops
- * the frame if the previous one has not been shown yet. */
-void leds_show(const uint8_t levels[LED_COLS][LED_ROWS], uint8_t max);
 void leds_pause(void);
 void leds_resume(void);
 

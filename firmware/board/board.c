@@ -302,7 +302,6 @@ void board_init(void)
 	/* Before any interrupt is enabled, which would disturb its measurement. */
 	clock_init();
 	board_feed_watchdog();
-	leds_init();
 	radio_init();
 	board_feed_watchdog();
 }

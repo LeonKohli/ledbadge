@@ -54,6 +54,7 @@ SECTIONS
         hot_airtime = .; *(.text.*badge_ble5radio*); ASSERT(. > hot_airtime, "nothing matches hot_airtime");
         hot_received = .; *(.text.ble_received); ASSERT(. > hot_received, "nothing matches hot_received");
         hot_sent = .; *(.text.ble_sent); ASSERT(. > hot_sent, "nothing matches hot_sent");
+        hot_leds = .; *(.text._RNvNtCs*14badge_firmware4leds* .text._RNvM*NtCs*14badge_firmware4leds*); ASSERT(. > hot_leds, "nothing matches hot_leds");
         hot_memset = .; *(.text.*compiler_builtins3mem6memset*); ASSERT(. > hot_memset, "nothing matches hot_memset");
         *(.text.memcpy .text.memset .text.*compiler_builtins3mem6memcpy*);
 		. = ALIGN(4); 

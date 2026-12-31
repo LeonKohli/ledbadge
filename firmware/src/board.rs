@@ -1,7 +1,7 @@
 //! Implements `Platform` with the C functions in `firmware/board/`.
 #![expect(unsafe_code, reason = "this module is the border to C")]
 
-use crate::{radio, usb};
+use crate::{leds, radio, usb};
 use badge_ble::{BONDS_LEN, Ble, KeyPair, KeyResult, KeyTask, Mode};
 use badge_core::{
     Battery, Beacon, Button, Levels, Link, Overlay, Platform, RadioMode,
@@ -10,8 +10,6 @@ use badge_core::{
 };
 
 mod c {
-    use badge_core::Levels;
-
     // SAFETY: the declarations match board/board.h and p256-m/p256-m.h. The safe functions take only
     // values and references, and the main loop may call them at any time.
     unsafe extern "C" {
@@ -30,7 +28,6 @@ mod c {
         pub fn flash_install(from: u32, len: u32);
         pub fn flash_erase(address: u32);
         pub fn flash_write(address: u32, data: *const u8, len: u32);
-        pub safe fn leds_show(levels: &Levels, max: u8);
         pub safe fn clock_get(millis: &mut u64) -> bool;
         pub safe fn clock_set(millis: u64);
         pub safe fn p256_gen_keypair(private: &mut [u8; 32], public: &mut [[u8; 32]; 2]) -> i32;
@@ -56,6 +53,7 @@ impl Board {
     /// Starts the hardware. Must be called only once.
     pub fn start() -> Self {
         c::board_init();
+        leds::start();
         let mut unique = [0; 6];
         c::board_unique(&mut unique);
         let board = Self { usb: usb::Saver::new(), received: Stream::new(), now: 0 };
@@ -92,7 +90,7 @@ impl Board {
     }
 
     pub fn show(&mut self, levels: &Levels, max: u8) {
-        c::leds_show(levels, max);
+        leds::show(levels, max);
     }
 
     pub fn button(&mut self) -> Option<Button> {

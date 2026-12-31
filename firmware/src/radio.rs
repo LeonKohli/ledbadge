@@ -29,6 +29,7 @@ mod c {
         pub safe fn radio_off();
         pub safe fn crypto_encrypt(key: &Block, block: &Block, encrypted: &mut Block);
         pub safe fn crypto_random(random: &mut Block);
+        pub safe fn radio_is_busy() -> bool;
         pub safe fn radio_lock();
         pub safe fn radio_unlock();
     }
@@ -104,6 +105,13 @@ pub fn with<T>(work: impl FnOnce(&mut Ble, &mut Hardware) -> T) -> T {
     let result = work(unsafe { &mut *BLE.0.get() }, &mut Hardware);
     c::radio_unlock();
     result
+}
+
+/// Whether a packet is being sent or received. The LEDs must not switch then: the noise would
+/// damage it. For the LED interrupt.
+#[inline(always)]
+pub fn is_busy() -> bool {
+    c::radio_is_busy()
 }
 
 /// # Safety

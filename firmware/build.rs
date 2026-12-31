@@ -81,12 +81,9 @@ fn common_build(vendor: &Path, curve: &Path, board: &Path) -> cc::Build {
         .include(curve)
         .include(board);
 
-    for (name, value) in [
-        ("LED_COLS", badge_core::WIDTH),
-        ("LED_ROWS", badge_core::HEIGHT),
-        ("PACKET", badge_core::protocol::PACKET),
-        ("RADIO_MAX_PAYLOAD", badge_ble::MAX_SEALED),
-    ] {
+    for (name, value) in
+        [("PACKET", badge_core::protocol::PACKET), ("RADIO_MAX_PAYLOAD", badge_ble::MAX_SEALED)]
+    {
         build.define(name, value.to_string().as_str());
     }
     build
