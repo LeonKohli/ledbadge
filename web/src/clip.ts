@@ -36,7 +36,8 @@ export interface Crop {
 export async function openClip(file: File): Promise<Clip> {
   try {
     if (file.type.startsWith("video/")) return await openVideo(file);
-    if ("ImageDecoder" in window && (await ImageDecoder.isTypeSupported(file.type))) {
+    // Firefox throws on an empty type, which a dropped file can have.
+    if (file.type && "ImageDecoder" in window && (await ImageDecoder.isTypeSupported(file.type))) {
       return await openAnimation(file);
     }
     const bitmap = await createImageBitmap(file);
