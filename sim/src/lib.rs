@@ -143,6 +143,9 @@ impl Simulator {
         if wakes {
             self.board.is_off = false;
             self.badge = Badge::new(&mut self.board);
+            // It dates the request by its last frame.
+            let now = self.board.now;
+            self.badge.tick(&mut self.board, now);
         }
         if is_press {
             self.packet[2] = Command::Hello as u8;

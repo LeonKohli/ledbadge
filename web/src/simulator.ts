@@ -1,6 +1,6 @@
 import wasm from "../badge.wasm" with { type: "file" };
 import { PIXELS } from "./panel.ts";
-import type { Transport } from "./protocol.ts";
+import { Command, type Transport } from "./protocol.ts";
 
 /** The functions of sim/src/lib.rs. */
 interface Exports {
@@ -30,7 +30,7 @@ export class Simulator implements Transport {
 
   constructor() {
     discarded.register(this, this.#id);
-    // The badge keeps the time of day relative to the last frame.
+    // The badge dates requests by its last frame.
     core.tick(this.#id, performance.now());
   }
 
@@ -41,6 +41,8 @@ export class Simulator implements Transport {
   }
 
   async send(packet: Uint8Array<ArrayBuffer>): Promise<void> {
+    // The clock is set relative to the last frame, and a page in the background draws none.
+    if (packet[2] === Command.SetTime) core.tick(this.#id, performance.now());
     const at = core.packet(this.#id);
     new Uint8Array(core.memory.buffer, at, packet.length).set(packet);
     const length = core.request(this.#id);
