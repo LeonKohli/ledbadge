@@ -5,6 +5,7 @@ import { encodeFilm } from "../src/film.ts";
 import { decodeName, encodeName } from "../src/name.ts";
 import { HEIGHT, PIXELS, WIDTH } from "../src/panel.ts";
 import {
+  BadgeClient,
   Command,
   isNewer,
   MAX_FILM_BYTES,
@@ -14,8 +15,10 @@ import {
   RefusedError,
   Status,
   StoredObject,
+  type Transport,
 } from "../src/protocol.ts";
 import { FILM } from "../src/scenes.ts";
+import { Simulator } from "../src/simulator.ts";
 import { showOnBadge } from "../src/sync.ts";
 import { newBadge } from "./badge.ts";
 
@@ -74,6 +77,34 @@ test.each([
     badge.request(Command.Begin, Uint8Array.of(object, length, length >> 8, length >> 16, 0));
   await begin(max);
   expect(begin(max + 1)).rejects.toBeInstanceOf(RefusedError);
+});
+
+test("an upload stops after its first failure", async () => {
+  const simulator = new Simulator();
+  let writes = 0;
+  const transport: Transport = {
+    // Several pieces are on their way at once, as over USB and Bluetooth.
+    window: 4,
+    onPacket: () => {},
+    onClose: () => {},
+    close: () => {},
+    send: async (packet) => {
+      await simulator.send(packet);
+      if (packet[2] === Command.Write && ++writes === 3) throw new Error("The answer was lost");
+    },
+  };
+  simulator.onPacket = (packet) => transport.onPacket(packet);
+  const badge = new BadgeClient(transport);
+  let share = 0;
+  const upload = badge.store(StoredObject.Film, new Uint8Array(MAX_FILM_BYTES), (next) => {
+    share = next;
+  });
+  let shareAtFailure = -1;
+  await upload.catch(() => {
+    shareAtFailure = share;
+  });
+  await Bun.sleep(0);
+  expect(share).toBe(shareAtFailure);
 });
 
 test("changing the settings keeps the Snake record", async () => {
