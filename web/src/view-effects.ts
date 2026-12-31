@@ -251,6 +251,12 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
 
   const closeEditor = (): void => {
     closePatternEditor();
+    const { backdrop } = state;
+    if (typeof backdrop === "string" && isApp(backdrop)) {
+      // It would get no presses behind the name.
+      change({ backdrop: null });
+      show({ pattern: backdrop });
+    }
     render();
     view.querySelector<HTMLElement>('.tile[aria-pressed="true"]')?.focus();
   };
