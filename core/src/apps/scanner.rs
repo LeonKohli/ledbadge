@@ -6,14 +6,14 @@ const DEVICES: usize = 100;
 const FORGET_SECONDS: u8 = 30;
 const FADE_MILLIS: u32 = 1500;
 
-/// Times are kept as single bytes to save memory. They wrap around, so every
-/// frame has to drop the entries that are too old.
+/// Times are kept short to save memory. They wrap around, so the frames have to drop
+/// the entries that are too old. While a message covers the screen, there are none.
 fn seconds(millis: u32) -> u8 {
     (millis / 1000) as u8
 }
 
-fn hundredths(millis: u32) -> u8 {
-    (millis / 10) as u8
+fn hundredths(millis: u32) -> u16 {
+    (millis / 10) as u16
 }
 
 /// Shows the Bluetooth devices nearby. When a device sends something, its column
@@ -25,7 +25,7 @@ pub struct Scanner {
     heard_at: [u8; DEVICES],
     /// The bar in each column, or 0 for none.
     heights: [u8; WIDTH],
-    lit_at: [u8; WIDTH],
+    lit_at: [u16; WIDTH],
     is_counting: bool,
 }
 
