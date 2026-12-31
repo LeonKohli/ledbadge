@@ -1,0 +1,31 @@
+name: Problem with a badge or the web app
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens, and what did you expect?
+      description: If it happens only sometimes, say what you did before.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      description: The Badge tab of the web app shows it, and so does `badge status`.
+      placeholder: 1.4.0
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: Text on the circuit board
+      description: Boards that look alike can be wired differently. If a button or some LEDs do not work, this matters most. Leave it empty if you do not want to open the badge.
+      placeholder: B1144C_260404
+  - type: input
+    id: computer
+    attributes:
+      label: Connection, browser and system
+      description: Only for problems with the web app or an update.
+      placeholder: Bluetooth, Chrome 150, Windows 11
