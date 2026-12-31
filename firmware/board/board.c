@@ -31,8 +31,13 @@ void board_feed_watchdog(void)
 
 void board_watchdog(bool enabled)
 {
+	uint32_t interrupts;
+
 	board_feed_watchdog();
+	/* The register can only be written for a few cycles after it was unlocked. */
+	SYS_DisableAllIrq(&interrupts);
 	WWDG_ResetCfg(enabled ? ENABLE : DISABLE);
+	SYS_RecoverIrq(interrupts);
 }
 
 __attribute__((noreturn))
