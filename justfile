@@ -1,10 +1,10 @@
 riscv := "riscv32imac-unknown-none-elf"
 wasm := "wasm32-unknown-unknown"
-elf := "target" / riscv / "release/badge-firmware"
+elf := "target" / riscv / "firmware/badge-firmware"
 image := elf + ".bin"
 # Rust's core library is compiled with the settings of the firmware, which makes the
 # image 5 KB smaller. That is not stable yet and needs RUSTC_BOOTSTRAP.
-firmware := "-Z build-std=core --release -p badge-firmware --target " + riscv
+firmware := "-Z build-std=core --profile firmware -p badge-firmware --target " + riscv
 
 # list the recipes
 default:
@@ -30,7 +30,7 @@ format: install
 
 # build the firmware image
 build:
-    RUSTC_BOOTSTRAP=1 CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo build {{ firmware }}
+    RUSTC_BOOTSTRAP=1 cargo build {{ firmware }}
     riscv-none-elf-objcopy -O binary {{ elf }} {{ image }}
     riscv-none-elf-size {{ elf }}
 
@@ -73,7 +73,7 @@ lint-rust:
 
 [private]
 lint-firmware:
-    RUSTC_BOOTSTRAP=1 CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo clippy {{ firmware }} -- -D warnings
+    RUSTC_BOOTSTRAP=1 cargo clippy {{ firmware }} -- -D warnings
 
 [private]
 lint-c:
