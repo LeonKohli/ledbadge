@@ -40,9 +40,9 @@ impl App for Pair {
                 _ => Text::new(format_args!("Top no")),
             },
             None if context.settings.is_bluetooth_off => {
-                Text::new(format_args!("{}", if turn >= 4000 { "Side=on" } else { "BT off" }))
+                Text::new(format_args!("{}", if turn >= 4000 { "Side on" } else { "BT off" }))
             }
-            None if turn >= OFF_HINT_MILLIS => Text::new(format_args!("Side=off")),
+            None if turn >= OFF_HINT_MILLIS => Text::new(format_args!("Side off")),
             None if turn >= 4000 => Text::new(format_args!("BT on")),
             None if context.is_phone_connected => Text::new(format_args!("In use")),
             None => match context.platform.pairing_number() {

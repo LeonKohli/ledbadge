@@ -69,7 +69,7 @@ impl App for Scanner {
         if context.is_phone_connected {
             // The radio cannot scan during a connection.
             context.canvas.clear();
-            context.canvas.text_centered("in use", 2, FULL);
+            context.canvas.text_centered("In use", 2, FULL);
         } else if self.is_counting {
             let count = self.ids.iter().filter(|&&id| id != 0).count();
             let more = if count == DEVICES { "+" } else { "" };
