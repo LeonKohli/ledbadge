@@ -73,6 +73,7 @@ export class Leds {
   constructor(canvas = newCanvas()) {
     this.canvas = canvas;
     this.badge = new BadgeClient(this.#simulator);
+    this.#ready = this.badge.setTime(new Date());
     ledsByCanvas.set(canvas, this);
     visibility.observe(canvas);
   }

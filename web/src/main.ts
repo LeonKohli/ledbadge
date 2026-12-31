@@ -31,7 +31,6 @@ restore(builtInPatterns);
 initBaseline(factory.patterns);
 restoreFilm();
 await addSharedPattern(panel);
-await panel.badge.setTime(new Date());
 
 const views = {
   name: () => nameView(panel),

@@ -118,10 +118,7 @@ export function effectsView(panel: Leds, builtIn: readonly string[]): HTMLElemen
   const appOption = ({ app, label }: (typeof APPS)[number]): Option => ({
     label,
     isChosen: "app" in showing && showing.app === app,
-    prepare: async (badge) => {
-      await badge.setTime(new Date());
-      await showOnBadge(badge, { app });
-    },
+    prepare: (badge) => showOnBadge(badge, { app }),
     choose: () => {
       show({ app });
       render();

@@ -96,7 +96,6 @@ function initDemos(patterns: readonly string[]): void {
     showPage(badge, { ...DEFAULT_PAGE, ...state.pages[0], ...look, seconds: 2 }, backdrop);
   const effect = (title: string): number => effects.find((other) => other.title === title)?.scene ?? 0;
   const showAlone = (what: Showing) => async (badge: BadgeClient) => {
-    await badge.setTime(new Date());
     await badge.setSettings({ brightness: 3, backdrop: 0 });
     await showOnBadge(badge, what);
   };
