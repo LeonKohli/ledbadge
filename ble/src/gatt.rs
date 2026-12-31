@@ -244,10 +244,7 @@ impl Gatt {
         let mut response = self.message();
         response.add(&[opcode.wrapping_add(1)]);
         let result = match opcode {
-            opcode::EXCHANGE_MTU_REQ => {
-                self.exchange_mtu(parameters, &mut response);
-                Ok(())
-            }
+            opcode::EXCHANGE_MTU_REQ => self.exchange_mtu(parameters, &mut response),
             opcode::FIND_INFORMATION_REQ => find_information(parameters, &mut response),
             opcode::FIND_BY_TYPE_VALUE_REQ => find_by_type_value(parameters, &mut response),
             opcode::READ_BY_TYPE_REQ => read_by_type(parameters, &mut response),
@@ -273,11 +270,11 @@ impl Gatt {
         Message::to(CID_ATT, L2CAP_HEADER_LEN + self.att_mtu)
     }
 
-    fn exchange_mtu(&mut self, parameters: &[u8], response: &mut Message) {
+    fn exchange_mtu(&mut self, parameters: &[u8], response: &mut Message) -> Result<(), Error> {
+        let phone_mtu = word(parameters, 0)?;
         response.add(&(ATT_MTU as u16).to_le_bytes());
-        if let Ok(phone_mtu) = word(parameters, 0) {
-            self.att_mtu = usize::from(phone_mtu).clamp(DEFAULT_ATT_MTU, ATT_MTU);
-        }
+        self.att_mtu = usize::from(phone_mtu).clamp(DEFAULT_ATT_MTU, ATT_MTU);
+        Ok(())
     }
 
     fn read(&self, parameters: &[u8], offset: u16, response: &mut Message) -> Result<(), Error> {

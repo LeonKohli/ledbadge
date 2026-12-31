@@ -301,6 +301,13 @@ impl Ble {
 
     /// The time given to `Radio::set_alarm` has come.
     pub fn alarm_fired(&mut self, radio: &mut impl Radio) {
+        // Checked in a connection too, because the age wraps around. Other badges in
+        // `Mode::Together` know this one by its address.
+        let is_address_old = !matches!(self.state, State::Together)
+            && self.address.is_some_and(|(_, since)| radio.now().since(since) > ADDRESS_LIFETIME);
+        if is_address_old {
+            self.address = None;
+        }
         match &mut self.state {
             State::Off | State::Ended => {}
             State::Scanning { channel } => {
@@ -316,10 +323,7 @@ impl Ble {
             }
             State::Advertising(advertising) => {
                 advertising.alarm_fired(radio);
-                if let Some((_, since)) = self.address
-                    && radio.now().since(since) > ADDRESS_LIFETIME
-                {
-                    self.address = None;
+                if is_address_old {
                     self.start(radio);
                 }
             }
@@ -332,7 +336,6 @@ impl Ble {
     }
 
     fn end(&mut self, radio: &mut impl Radio) {
-        radio.stop();
         radio.off();
         self.l2cap.pairing.start_over();
         self.state = State::Ended;
@@ -340,6 +343,9 @@ impl Ble {
 
     fn start(&mut self, radio: &mut impl Radio) {
         radio.stop();
+        if matches!(self.state, State::Together) {
+            self.address = None;
+        }
         let pairing = &self.l2cap.pairing;
         self.state = match self.mode {
             Mode::Paired if !pairing.bonds.is_empty() => self.advertise(radio),
