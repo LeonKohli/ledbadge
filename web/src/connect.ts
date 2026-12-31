@@ -189,6 +189,8 @@ const questions: Questions = {
 /** Shows a question and waits for its answer. Closing the dialog rejects it. */
 function ask<T>(showQuestion: (answer: (value: T) => void) => void): Promise<T> {
   const { promise, resolve, reject } = Promise.withResolvers<T>();
+  // Another connection may still be waiting for its answer.
+  rejectQuestion(new DialogClosedError());
   rejectQuestion = reject;
   showQuestion((value) => {
     rejectQuestion = () => {};
