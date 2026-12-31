@@ -2,7 +2,7 @@
 #include "CH58x_common.h"
 #include "board.h"
 
-#define PIN_TOP GPIO_Pin_1		/* port A, high or low when pressed, see sense_top */
+#define PIN_TOP GPIO_Pin_1		/* port A, high or low when pressed, see find_top */
 #define PIN_SIDE GPIO_Pin_22		/* port B, low when pressed */
 #define PIN_CHARGING GPIO_Pin_0		/* port A, low while charging */
 #define PIN_BATTERY GPIO_Pin_5		/* port A, behind a voltage divider */
@@ -131,14 +131,12 @@ static struct button {
 	uint32_t changed_at;
 } buttons[2];
 
+/* The top button connects its pin to the supply on some boards and to ground on
+ * others. Released, the pin is open and follows the pull resistor. */
 static struct {
-	bool down;
+	bool known;		/* a press has shown the wiring, and the pull is opposite to it */
 	bool pulled_up;
-	bool high_when_pulled_down;
-	bool open;		/* connected to nothing, by the last two samples */
-	bool floats;		/* was open twice in a row */
-	bool low_seen;		/* since it was last high */
-	uint8_t sensed;		/* how often, up to 2 */
+	uint8_t times_high;	/* in a row, while pulled up */
 	uint32_t pulled_at;
 } top_pin;
 
@@ -154,60 +152,41 @@ static void pull_top(bool up)
 	top_pin.pulled_at = board_millis();
 }
 
-/* The top button connects its pin to the supply on some boards and to ground on
- * others. A released one leaves it open, so that it follows the pull resistor.
- * Therefore the pin is pulled down and up in turn, and is pressed if it stays the
- * same. Low only counts once the pin was seen open, in case a board has a pull-down
- * resistor of its own. */
-static void sense_top(void)
+/* Pulls the pin down and up in turn until it does not follow. */
+static void find_top(void)
 {
-	bool high, was_pulled_up = top_pin.pulled_up;
+	bool high;
 
-	if (board_millis() - top_pin.pulled_at < PULL_SETTLE)
+	if (top_pin.known || board_millis() - top_pin.pulled_at < PULL_SETTLE)
 		return;
 	high = !!GPIOA_ReadPortPin(PIN_TOP);
-	if (!was_pulled_up) {
-		top_pin.high_when_pulled_down = high;
-	} else if (high && top_pin.high_when_pulled_down) {
-		top_pin.down = true;
-		top_pin.low_seen = false;
-	} else if (high) {
-		/* Once is not enough: a press between two samples looks the same. */
-		top_pin.floats |= top_pin.open;
-		top_pin.down = false;
-	} else if (!top_pin.high_when_pulled_down) {
-		top_pin.down = top_pin.floats;
-		top_pin.low_seen = true;
+	if (!top_pin.pulled_up) {
+		top_pin.known = high;
+	} else if (!high) {
+		/* A pin that was never open is no pressed button: the board may have a
+		 * pull-down resistor. Once is not enough, as a short press looks the same. */
+		top_pin.known = top_pin.times_high >= 2;
+		top_pin.times_high = 0;
+	} else if (top_pin.times_high < 2) {
+		top_pin.times_high++;
 	}
-	if (was_pulled_up)
-		top_pin.open = high && !top_pin.high_when_pulled_down;
-	if (top_pin.sensed < 2)
-		top_pin.sensed++;
-	pull_top(!was_pulled_up);
-}
-
-static bool sensed_both_ways(void)
-{
-	return top_pin.sensed >= 2;
-}
-
-static bool top_is_active_low(void)
-{
-	return top_pin.floats && top_pin.low_seen;
+	if (!top_pin.known)
+		pull_top(!top_pin.pulled_up);
 }
 
 static bool is_down(int number)
 {
-	return number == TOP ? top_pin.down : !GPIOB_ReadPortPin(PIN_SIDE);
+	if (number == SIDE)
+		return !GPIOB_ReadPortPin(PIN_SIDE);
+	return top_pin.known && !!GPIOA_ReadPortPin(PIN_TOP) != top_pin.pulled_up;
 }
 
 static void buttons_init(void)
 {
 	GPIOB_ModeCfg(PIN_SIDE, GPIO_ModeIN_PU);
 	pull_top(false);
-	/* Once in each direction, before the first press counts. */
-	while (!sensed_both_ways())
-		sense_top();
+	while (!top_pin.known && !top_pin.pulled_up)
+		find_top();
 	/* The press that switched the badge on does nothing else. */
 	buttons[TOP].down = is_down(TOP);
 	buttons[SIDE].down = is_down(SIDE);
@@ -241,7 +220,7 @@ int32_t board_button(void)
 	uint32_t now = board_millis();
 	int32_t top, side;
 
-	sense_top();
+	find_top();
 	if (buttons[TOP].down && now - buttons[TOP].changed_at > OFF_PRESS)
 		return BUTTON_OFF;
 	if (buttons[SIDE].down && now - buttons[SIDE].changed_at > BOOT_LOADER_PRESS) {
@@ -280,7 +259,6 @@ void board_power_off(void)
 	clock_power_off();
 	/* Otherwise a button that is still held would switch the badge on again. */
 	for (int released = 0; released < 10; released++) {
-		sense_top();
 		if (is_down(TOP) || is_down(SIDE))
 			released = 0;
 		DelayMs(10);
@@ -288,11 +266,11 @@ void board_power_off(void)
 	}
 	board_watchdog(false);
 
-	GPIOA_ModeCfg(GPIO_Pin_All, GPIO_ModeIN_Floating);
+	if (!top_pin.known)
+		pull_top(false);
+	GPIOA_ModeCfg(GPIO_Pin_All & ~PIN_TOP, GPIO_ModeIN_Floating);
 	GPIOB_ModeCfg(GPIO_Pin_All, GPIO_ModeIN_Floating);
-	GPIOA_ModeCfg(PIN_TOP, top_is_active_low() ? GPIO_ModeIN_PU : GPIO_ModeIN_PD);
-	DelayMs(PULL_SETTLE);
-	GPIOA_ITModeCfg(PIN_TOP, top_is_active_low() ? GPIO_ITMode_FallEdge : GPIO_ITMode_RiseEdge);
+	GPIOA_ITModeCfg(PIN_TOP, top_pin.pulled_up ? GPIO_ITMode_FallEdge : GPIO_ITMode_RiseEdge);
 	/* Plugging in USB switches the badge on. If it is plugged in already, this
 	 * pin would do so at once. */
 	if (!charging) {
