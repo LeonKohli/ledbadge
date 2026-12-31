@@ -2,6 +2,7 @@ use badge_core::protocol::{CHUNK, Command, Status};
 use badge_core::storage::{BLOCK, FLASH_SIZE, Object, crc32};
 use badge_core::{Badge, Battery, Beacon, Button, Levels, Link, Platform, RadioMode};
 
+pub const FRAME_MILLIS: u32 = 20;
 /// `leds_show` rounds lower levels down to dark, even at full brightness.
 const VISIBLE_LEVEL: u8 = 12;
 

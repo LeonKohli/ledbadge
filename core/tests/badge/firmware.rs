@@ -1,9 +1,7 @@
-use crate::rig::Rig;
+use crate::rig::{FRAME_MILLIS, Rig};
 use badge_core::protocol::Status;
 use badge_core::storage::{Object, STAGING};
 use badge_core::{Link, Platform};
-
-const FRAME_MILLIS: u32 = 20;
 
 fn image() -> Vec<u8> {
     [&[0; 4][..], b"LEDB", &312_u32.to_le_bytes(), &[0x55; 300]].concat()

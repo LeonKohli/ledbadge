@@ -1,7 +1,5 @@
-use crate::rig::Rig;
+use crate::rig::{FRAME_MILLIS, Rig};
 use badge_core::{Button, RadioMode};
-
-const FRAME_MILLIS: u32 = 20;
 
 fn open_phone_screen(rig: &mut Rig) {
     // Holding the button twice goes to the name, where the menu starts over.

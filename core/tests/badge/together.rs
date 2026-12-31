@@ -1,7 +1,6 @@
-use crate::rig::Rig;
+use crate::rig::{FRAME_MILLIS, Rig};
 use badge_core::{Button, Levels, RadioMode, protocol::Command};
 
-const FRAME_MILLIS: u32 = 20;
 /// The position of the app in the menu.
 const TOGETHER: u8 = 10;
 
