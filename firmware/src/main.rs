@@ -12,6 +12,7 @@
 #![no_main]
 #![feature(abi_riscv_interrupt, optimize_attribute)]
 
+mod battery;
 mod board;
 #[expect(dead_code, reason = "for the drivers that are still in C")]
 mod chip;

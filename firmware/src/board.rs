@@ -1,10 +1,13 @@
 //! Implements `Platform` with the C functions in `firmware/board/`.
 #![expect(unsafe_code, reason = "this module is the border to C")]
 
-use crate::{leds, radio, usb};
+use crate::{
+    battery::{self, Battery},
+    chip, leds, radio, usb,
+};
 use badge_ble::{BONDS_LEN, Ble, KeyPair, KeyResult, KeyTask, Mode};
 use badge_core::{
-    Battery, Beacon, Button, Levels, Link, Overlay, Platform, RadioMode,
+    Beacon, Button, Levels, Link, Overlay, Platform, RadioMode,
     protocol::{PACKET, Stream},
     storage::{self, FLASH_SIZE, Object},
 };
@@ -18,10 +21,8 @@ mod c {
         pub safe fn board_feed_watchdog();
         pub safe fn board_watchdog(enabled: bool);
         pub safe fn board_millis() -> u32;
-        pub safe fn board_random() -> u32;
+        pub safe fn crypto_init();
         pub safe fn board_unique(unique: &mut [u8; 6]);
-        pub safe fn board_battery_mv() -> u16;
-        pub safe fn board_charging() -> bool;
         pub safe fn board_button() -> i32;
         pub safe fn board_power_off();
         pub safe fn board_load(overlay: u8);
@@ -43,8 +44,11 @@ mod c {
 const LAST_RESPONSE_MILLIS: u32 = 500;
 
 pub struct Board {
+    battery: Battery,
     usb: usb::Saver,
     received: Stream,
+    /// Not for cryptography, see `crypto_random` in board/board.h.
+    random: u32,
     /// The time of the frame that is drawn, as `Badge::tick` gets it.
     pub now: u32,
 }
@@ -53,10 +57,12 @@ impl Board {
     /// Starts the hardware. Must be called only once.
     pub fn start() -> Self {
         c::board_init();
+        let battery = Battery::new();
+        c::crypto_init();
         leds::start();
         let mut unique = [0; 6];
         c::board_unique(&mut unique);
-        let board = Self { usb: usb::Saver::new(), received: Stream::new(), now: 0 };
+        let board = Self { battery, usb: usb::Saver::new(), received: Stream::new(), random: 0, now: 0 };
         let mut bonds = [0; BONDS_LEN];
         let is_stored = Object::BluetoothKeys.len(&board) == BONDS_LEN as u32;
         if is_stored {
@@ -164,6 +170,12 @@ fn calculate(task: &KeyTask) -> KeyResult {
     }
 }
 
+/// Mixes `value` into the state of the random numbers.
+fn stir(state: u32, value: u32) -> u32 {
+    let state = (state ^ value).wrapping_mul(0x9E37_79B1);
+    state ^ state >> 15
+}
+
 impl Platform for Board {
     fn load(&mut self, overlay: Overlay) {
         c::board_load(overlay as u8);
@@ -210,14 +222,17 @@ impl Platform for Board {
         c::clock_set(millis);
     }
 
-    fn battery(&mut self) -> Battery {
-        let battery = Battery { millivolts: c::board_battery_mv(), charging: c::board_charging() };
+    fn battery(&mut self) -> badge_core::Battery {
+        // The noise makes the random numbers differ after each start.
+        let millivolts = self.battery.millivolts(|sample| self.random = stir(self.random, sample));
+        let battery = badge_core::Battery { millivolts, charging: battery::is_charging() };
         radio::with(|ble, _| ble.set_battery_level(battery.percent()));
         battery
     }
 
     fn random(&mut self) -> u32 {
-        c::board_random()
+        self.random = stir(self.random, chip::short_cycles());
+        self.random
     }
 
     fn set_radio(&mut self, mode: RadioMode) {

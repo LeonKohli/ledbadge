@@ -1,19 +1,10 @@
-/* Start-up, watchdog, buttons, battery and power. */
+/* Start-up, watchdog, buttons and power. */
 #include "CH58x_common.h"
 #include "board.h"
 
 #define PIN_TOP GPIO_Pin_1		/* port A, high or low when pressed, see find_top */
 #define PIN_SIDE GPIO_Pin_22		/* port B, low when pressed */
 #define PIN_CHARGING GPIO_Pin_0		/* port A, low while charging */
-#define PIN_BATTERY GPIO_Pin_5		/* port A, behind a voltage divider */
-
-#define BATTERY_ADC_CHANNEL 1
-#define BATTERY_SAMPLES 16
-#define ADC_STEPS 4096
-#define ADC_RANGE_MV 2100
-/* In kiloohms, from the battery to the pin and from there to ground. */
-#define DIVIDER_HIGH 182
-#define DIVIDER_LOW 100
 
 /* All in milliseconds. */
 #define DEBOUNCE 20
@@ -64,21 +55,7 @@ uint32_t board_millis(void)
 	return (uint32_t)(board_cycles() / (FREQ_SYS / 1000));
 }
 
-/* ---- random numbers and unique address */
-
-static uint32_t random_state;
-
-static void stir(uint32_t value)
-{
-	random_state = (random_state ^ value) * 0x9E3779B1u;
-	random_state ^= random_state >> 15;
-}
-
-uint32_t board_random(void)
-{
-	stir((uint32_t)board_cycles());
-	return random_state;
-}
+/* ---- unique address */
 
 void board_unique(uint8_t unique[6])
 {
@@ -90,38 +67,7 @@ void board_unique(uint8_t unique[6])
 
 /* ---- battery */
 
-static int16_t adc_offset;
-
-static void battery_init(void)
-{
-	GPIOA_ModeCfg(PIN_BATTERY, GPIO_ModeIN_Floating);
-	GPIOA_ModeCfg(PIN_CHARGING, GPIO_ModeIN_PU);
-	ADC_ExtSingleChSampInit(SampleFreq_3_2, ADC_PGA_0);
-	adc_offset = ADC_DataCalib_Rough();
-	ADC_ChannelCfg(BATTERY_ADC_CHANNEL);
-}
-
-/* The ADC only gets power while it is needed. Its noise seeds board_random. */
-uint16_t board_battery_mv(void)
-{
-	int32_t sum = 0;
-
-	R8_ADC_CFG |= RB_ADC_POWER_ON;
-	DelayUs(100);	/* until it has settled */
-	for (int i = 0; i < BATTERY_SAMPLES; i++) {
-		uint16_t value = ADC_ExcutSingleConver();
-
-		stir(value);
-		sum += value + adc_offset;
-	}
-	R8_ADC_CFG &= ~RB_ADC_POWER_ON;
-	if (sum < 0)
-		sum = 0;
-	return (uint16_t)((uint64_t)sum * ADC_RANGE_MV * (DIVIDER_HIGH + DIVIDER_LOW) / DIVIDER_LOW /
-			  ADC_STEPS / BATTERY_SAMPLES);
-}
-
-bool board_charging(void)
+static bool board_charging(void)
 {
 	return !GPIOA_ReadPortPin(PIN_CHARGING);
 }
@@ -297,8 +243,6 @@ void board_init(void)
 	SysTick->CMP = ~0ULL;
 	SysTick->CTLR = SysTick_CTLR_INIT | SysTick_CTLR_STCLK | SysTick_CTLR_STE;
 	buttons_init();
-	battery_init();
-	crypto_init();
 	/* Before any interrupt is enabled, which would disturb its measurement. */
 	clock_init();
 	board_feed_watchdog();

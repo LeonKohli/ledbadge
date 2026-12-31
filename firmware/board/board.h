@@ -33,12 +33,8 @@ void board_watchdog(bool enabled);
 /* CPU cycles since the start, 60 million a second. */
 uint64_t board_cycles(void);
 uint32_t board_millis(void);
-/* Not for cryptography, see crypto_random. */
-uint32_t board_random(void);
 /* The MAC address that WCH gave the chip. */
 void board_unique(uint8_t unique[6]);
-uint16_t board_battery_mv(void);
-bool board_charging(void);
 /* The enum board_button that was pressed since the last call. */
 int32_t board_button(void);
 /* Does not return. A button or USB power resets the chip. */
@@ -60,7 +56,7 @@ void flash_install(uint32_t from, uint32_t len);
  * after radio_lock: there is only one AES unit. */
 void crypto_encrypt(const uint32_t key[4], const uint32_t block[4], uint32_t encrypted[4]);
 void crypto_random(uint32_t random[4]);
-/* Needs the ADC, so it comes before the first board_battery_mv. */
+/* Needs the ADC, so it comes after Battery::new and before the first measurement. */
 void crypto_init(void);
 
 void leds_pause(void);
