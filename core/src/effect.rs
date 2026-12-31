@@ -11,11 +11,10 @@ mod shapes;
 mod simulations;
 
 use crate::canvas::{Canvas, HEIGHT, Levels, WIDTH, level_of};
-use crate::math::{ONE, TAU, mul};
+use crate::math::{HALF, ONE, TAU, mul};
 use crate::platform::{Overlay, Platform};
 
 const PIXELS: usize = WIDTH * HEIGHT;
-const HALF: i32 = ONE / 2;
 const MIDDLE_X: i32 = WIDTH as i32 * HALF;
 const MIDDLE_Y: i32 = HEIGHT as i32 * HALF;
 

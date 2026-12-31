@@ -7,7 +7,7 @@ use core::cmp::Ordering::{Equal, Greater, Less};
 use super::{INPUTS, Instruction, MAX_CONSTANTS, MAX_STACK, Op, Pattern, VARIABLES};
 use crate::canvas::{Canvas, FULL, HEIGHT, Levels, WIDTH};
 use crate::font;
-use crate::math::{self, ONE};
+use crate::math::{self, ONE, whole};
 
 /// The places of the values. Below `COLUMNS`, a place holds one number for the whole
 /// column. From there on, a value takes `HEIGHT` places.
@@ -28,10 +28,6 @@ pub(super) struct Sources<'a> {
     pub last: &'a Levels,
     pub name: &'a Levels,
     pub inputs: &'a [i32; INPUTS],
-}
-
-pub(super) const fn whole(value: usize) -> i32 {
-    (value as i32) << 16
 }
 
 /// Cells, because an operator may write to a place that it also reads.

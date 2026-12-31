@@ -23,8 +23,9 @@ mod run;
 
 use crate::apps::Press;
 use crate::canvas::HEIGHT;
+use crate::math::whole;
 use crate::time::Time;
-use run::{COLUMNS, CONSTANTS, FRAME, I, NUMBERS, X, Y, whole};
+use run::{COLUMNS, CONSTANTS, FRAME, I, NUMBERS, X, Y};
 
 /// The longest formula, including its title.
 pub const MAX_SOURCE_BYTES: usize = 160;

@@ -4,7 +4,7 @@
 //! pixel, so nothing has to be kept between frames.
 
 use crate::canvas::{Canvas, HEIGHT, Levels, WIDTH, light_of, sample_light, scale_light};
-use crate::math::{self, ONE, fixed, mul};
+use crate::math::{self, HALF, ONE, fixed, mul, whole};
 
 /// Leaves time for the last letter to arrive.
 pub const ENTER_MILLIS: u32 = 1100;
@@ -165,7 +165,7 @@ impl Entrance {
     fn draw_pixel(self, x: usize, y: usize, level: u8, phase: Phase, canvas: &mut Canvas) {
         let hash = math::hash((x * HEIGHT + y) as u32 + 1);
         let random = |shift: u32| (hash >> shift & 0xff) as i32 * 257;
-        let (home_x, home_y) = (fixed_pixel(x), fixed_pixel(y));
+        let (home_x, home_y) = (whole(x), whole(y));
         let light = light_of(level);
         match (self, phase) {
             (Self::Swarm, Phase::Entering(millis)) => {
@@ -182,7 +182,7 @@ impl Entrance {
                 // Pixels are thrown up and outwards and then fall. `time` is
                 // roughly in seconds.
                 let time = (millis as i32) << 6;
-                let push = (home_x - fixed_pixel(WIDTH / 2)) + 20 * (random(8) - ONE / 2);
+                let push = (home_x - whole(WIDTH / 2)) + 20 * (random(8) - ONE / 2);
                 let rise = 30 * random(16);
                 let fall = 90 * square(time);
                 let light = scale_light(light, (ONE - progress(millis as i32, 500)) as u32 >> 8);
@@ -195,18 +195,13 @@ impl Entrance {
     }
 }
 
-fn fixed_pixel(position: usize) -> i32 {
-    (position as i32) << 16
-}
-
 /// Finds for every pixel of the panel the place in the letter that it shows.
 #[inline(never)]
 fn draw_letter(letter: &[[u8; HEIGHT]], start: usize, pose: &Pose, canvas: &mut Canvas) {
-    const HALF: i32 = ONE / 2;
     const FOOT: i32 = (HEIGHT as i32) << 16;
     let (width, height) = (pose.width.max(ONE / 16), pose.height.max(ONE / 16));
-    let middle = fixed_pixel(letter.len()) / 2;
-    let center = fixed_pixel(start) + middle + pose.x;
+    let middle = whole(letter.len()) / 2;
+    let center = whole(start) + middle + pose.x;
     let foot = FOOT + pose.y;
     let (step_x, step_y) = (math::div(ONE, width), math::div(ONE, height));
     let reach = mul(middle, width) + ONE;

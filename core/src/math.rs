@@ -1,11 +1,16 @@
 //! Fixed-point arithmetic: `i32` with 16 fractional bits. The chip has no FPU.
 
 pub const ONE: i32 = 1 << 16;
+pub const HALF: i32 = ONE / 2;
 pub const TAU: i32 = 411_775;
 
 /// For constants only, because the chip would calculate with floats in software.
 pub const fn fixed(value: f64) -> i32 {
     (value * ONE as f64) as i32
+}
+
+pub const fn whole(value: usize) -> i32 {
+    (value as i32) << 16
 }
 
 pub fn mul(a: i32, b: i32) -> i32 {
