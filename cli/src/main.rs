@@ -25,7 +25,7 @@ badge stream FRAMES      send test frames and measure the frame rate";
 /// How long to wait while another `badge` uses the port.
 const BUSY: Duration = Duration::from_secs(2);
 
-/// The ids in firmware/board/usb.c.
+/// The ids in firmware/src/usb.rs.
 const USB_IDS: (u16, u16) = (0x0416, 0x5020);
 
 struct Badge {

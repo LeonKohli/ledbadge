@@ -80,19 +80,8 @@ void clock_set(uint64_t millis);
 void clock_poll(void);
 void clock_power_off(void);
 
-void usb_init(void);
 /* Leaves the bus. */
 void usb_off(void);
-/* Saves power: switches USB off while no computer is connected, and on again. */
-void usb_poll(void);
-void USB_IRQHandler(void);
-/* The next piece of the byte stream. Returns its length, 0 if there is none. */
-uint8_t usb_receive(uint8_t data[PACKET]);
-/* Whether the host has yet to fetch the last response. Until then, usb_send must
- * not be called. */
-bool usb_sending(void);
-/* len must be less than PACKET, because only a short packet ends a transfer. */
-void usb_send(const uint8_t *data, uint8_t len);
 
 /* The Radio trait of ble/src/radio.rs, which explains these functions and the
  * unit of all times. The radio interrupt calls them, too. The main loop has to

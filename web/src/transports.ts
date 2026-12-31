@@ -2,7 +2,7 @@ import type { Transport } from "./protocol.ts";
 
 const none = (): void => {};
 
-/** The ids in firmware/board/usb.c. */
+/** The ids in firmware/src/usb.rs. */
 const USB_IDS = { usbVendorId: 0x0416, usbProductId: 0x5020 };
 
 /** As in ble/src. The base of the UUIDs is random; `n` is 1 for the service, 2 for requests and 3 for answers. */

@@ -303,7 +303,6 @@ void board_init(void)
 	clock_init();
 	board_feed_watchdog();
 	leds_init();
-	usb_init();
 	radio_init();
 	board_feed_watchdog();
 }
@@ -346,6 +345,5 @@ void board_poll(void)
 {
 	board_feed_watchdog();
 	clock_poll();
-	usb_poll();
 	sleep();
 }

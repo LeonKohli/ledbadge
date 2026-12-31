@@ -1,7 +1,7 @@
 //! Implements `Platform` with the C functions in `firmware/board/`.
 #![expect(unsafe_code, reason = "this module is the border to C")]
 
-use crate::radio;
+use crate::{radio, usb};
 use badge_ble::{BONDS_LEN, Ble, KeyPair, KeyResult, KeyTask, Mode};
 use badge_core::{
     Battery, Beacon, Button, Levels, Link, Overlay, Platform, RadioMode,
@@ -10,7 +10,7 @@ use badge_core::{
 };
 
 mod c {
-    use badge_core::{Levels, protocol::PACKET};
+    use badge_core::Levels;
 
     // SAFETY: the declarations match board/board.h and p256-m/p256-m.h. The safe functions take only
     // values and references, and the main loop may call them at any time.
@@ -33,15 +33,12 @@ mod c {
         pub safe fn leds_show(levels: &Levels, max: u8);
         pub safe fn clock_get(millis: &mut u64) -> bool;
         pub safe fn clock_set(millis: u64);
-        pub safe fn usb_receive(data: &mut [u8; PACKET]) -> u8;
-        pub safe fn usb_sending() -> bool;
         pub safe fn p256_gen_keypair(private: &mut [u8; 32], public: &mut [[u8; 32]; 2]) -> i32;
         pub safe fn p256_ecdh_shared_secret(
             secret: &mut [u8; 32],
             private: &[u8; 32],
             public: &[[u8; 32]; 2],
         ) -> i32;
-        pub fn usb_send(data: *const u8, len: u8);
     }
 }
 
@@ -49,7 +46,8 @@ mod c {
 const LAST_RESPONSE_MILLIS: u32 = 500;
 
 pub struct Board {
-    usb: Stream,
+    usb: usb::Saver,
+    received: Stream,
     /// The time of the frame that is drawn, as `Badge::tick` gets it.
     pub now: u32,
 }
@@ -60,7 +58,7 @@ impl Board {
         c::board_init();
         let mut unique = [0; 6];
         c::board_unique(&mut unique);
-        let board = Self { usb: Stream::new(), now: 0 };
+        let board = Self { usb: usb::Saver::new(), received: Stream::new(), now: 0 };
         let mut bonds = [0; BONDS_LEN];
         let is_stored = Object::BluetoothKeys.len(&board) == BONDS_LEN as u32;
         if is_stored {
@@ -85,6 +83,7 @@ impl Board {
 
     /// Sleeps for a millisecond, or until USB or the radio has something, and feeds the watchdog.
     pub fn poll(&mut self) {
+        self.usb.poll(self.millis());
         c::board_poll();
     }
 
@@ -103,15 +102,15 @@ impl Board {
     /// The next request. Requests over USB wait while the computer has not
     /// fetched the last response, because there is room for only one.
     pub fn receive(&mut self) -> Option<(Link, [u8; PACKET])> {
-        if !c::usb_sending() {
-            if let Some(packet) = self.usb.next_packet() {
+        if !usb::is_sending() {
+            if let Some(packet) = self.received.next_packet() {
                 return Some((Link::Usb, packet));
             }
-            let mut piece = [0; PACKET];
-            let len = usize::from(c::usb_receive(&mut piece));
-            self.usb.add(self.millis(), piece.get(..len)?);
-            if let Some(packet) = self.usb.next_packet() {
-                return Some((Link::Usb, packet));
+            if let Some(piece) = usb::receive(&mut [0; PACKET]) {
+                self.received.add(self.millis(), piece);
+                if let Some(packet) = self.received.next_packet() {
+                    return Some((Link::Usb, packet));
+                }
             }
         }
         radio::with(|ble, _| ble.receive()).map(|packet| (Link::Bluetooth, packet))
@@ -119,8 +118,7 @@ impl Board {
 
     pub fn send(&mut self, link: Link, data: &[u8]) {
         match link {
-            // SAFETY: copies `len` bytes, at most one packet, before it returns.
-            Link::Usb => unsafe { c::usb_send(data.as_ptr(), data.len().min(PACKET) as u8) },
+            Link::Usb => usb::send(data),
             Link::Bluetooth => radio::with(|ble, _| ble.send(data)),
         }
     }
@@ -262,7 +260,7 @@ impl Platform for Board {
 
     fn install_firmware(&mut self, len: u32) {
         let began_at = self.millis();
-        while (c::usb_sending() || !radio::with(|ble, _| ble.is_done()))
+        while (usb::is_sending() || !radio::with(|ble, _| ble.is_done()))
             && self.millis().wrapping_sub(began_at) < LAST_RESPONSE_MILLIS
         {
             self.poll();

@@ -10,9 +10,14 @@
 //! If the loop hangs for half a second, the watchdog restarts the badge.
 #![no_std]
 #![no_main]
+#![feature(abi_riscv_interrupt)]
 
 mod board;
+#[expect(dead_code, reason = "for the drivers that are still in C")]
+mod chip;
+mod power;
 mod radio;
+mod usb;
 
 use badge_core::Badge;
 use board::Board;
