@@ -4,6 +4,7 @@ use crate::message::Message;
 use crate::pattern::{Error, INPUTS, MAX_SOURCE_BYTES, Pattern};
 use crate::platform::{Battery, Beacon, Button, Link, Platform, RadioMode};
 use crate::protocol::{self, CHUNK, Command, Response, Status};
+use crate::scene::{self, ALL_IN_TURN, FIRST_PATTERN, NOTHING};
 use crate::settings::Settings;
 use crate::storage::Object;
 use crate::uploads::Uploads;
@@ -72,7 +73,11 @@ struct Stream {
 
 impl Badge {
     pub fn new(platform: &mut dyn Platform) -> Self {
-        let settings = Settings::load(platform);
+        let mut settings = Settings::load(platform);
+        // An upload that broke off leaves no film.
+        if !scene::exists(platform, settings.start_scene) {
+            settings.start_scene = NOTHING;
+        }
         Self {
             canvas: Canvas::EMPTY,
             screen: Screen::start(settings.start_scene),
@@ -275,6 +280,12 @@ impl Badge {
                 let crc = u32::from_le_bytes(bytes_at(body, 0)?);
                 let object = self.uploads.commit(platform, link, crc)?;
                 self.stream.shown_at = None;
+                // The number may now stand for another pattern.
+                if object == Object::Patterns
+                    && (FIRST_PATTERN..ALL_IN_TURN).contains(&self.settings.start_scene)
+                {
+                    self.settings.start_scene = NOTHING;
+                }
                 if object != Object::Firmware {
                     self.screen = Screen::showing(object);
                 }

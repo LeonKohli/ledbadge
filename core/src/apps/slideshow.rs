@@ -10,10 +10,10 @@ use crate::stored_patterns;
 enum Stay {
     /// Go on to the next scene after a while.
     No,
-    /// Stay on this scene, but only to look at it. It does not become the start scene.
+    /// Stay on this scene, but only to look at it.
     Visit,
-    /// Stay on this scene, see `Slideshow::chosen`.
-    Chosen,
+    /// Stay on this scene, and start with it.
+    Kept,
 }
 
 /// Shows one scene after the other on the whole panel and without the name, or lets
@@ -33,7 +33,7 @@ pub struct Slideshow {
 impl Slideshow {
     pub fn new(platform: &dyn Platform) -> Self {
         let first = without_name(platform, FIRST_EFFECT);
-        Self { has_title: true, stay: Stay::No, ..Self::only(first) }
+        Self { has_title: true, stay: Stay::No, ..Self::visiting(first) }
     }
 
     pub fn of_apps(platform: &dyn Platform) -> Self {
@@ -41,12 +41,12 @@ impl Slideshow {
         Self { number: first, is_for_apps: true, ..Self::new(platform) }
     }
 
-    /// Stays on one scene.
-    pub fn only(number: u8) -> Self {
+    /// Shows one scene, which is not `kept_scene` until the side button was pressed.
+    pub fn visiting(number: u8) -> Self {
         Self {
             number,
             since: None,
-            stay: Stay::Chosen,
+            stay: Stay::Visit,
             is_for_apps: false,
             has_title: false,
             scene: Scene::Nothing,
@@ -54,19 +54,18 @@ impl Slideshow {
         }
     }
 
-    /// Stays on one scene, which is `chosen` only once the side button was pressed.
-    pub fn visiting(number: u8) -> Self {
-        Self { stay: Stay::Visit, ..Self::only(number) }
+    pub fn kept(number: u8) -> Self {
+        Self { stay: Stay::Kept, ..Self::visiting(number) }
     }
 
     /// Stays on a formula that is not stored.
     pub fn trying(pattern: Pattern, now: u32) -> Self {
-        Self { since: Some(now), scene: Scene::Pattern(pattern), ..Self::only(NOTHING) }
+        Self { since: Some(now), scene: Scene::Pattern(pattern), ..Self::kept(NOTHING) }
     }
 
-    /// The scene that was chosen to stay, if it is stored.
-    pub fn chosen(&self) -> Option<u8> {
-        (self.stay == Stay::Chosen && self.number != NOTHING).then_some(self.number)
+    /// The scene that the user keeps, if it is stored.
+    pub fn kept_scene(&self) -> Option<u8> {
+        (self.stay == Stay::Kept && self.number != NOTHING).then_some(self.number)
     }
 
     fn next(&mut self, context: &Context, has_title: bool) {
@@ -111,7 +110,7 @@ impl App for Slideshow {
         }
     }
 
-    /// Top: next scene. Side: stay on this scene, or go on. An app gets both buttons
+    /// Top: next scene. Side: keep this scene, or go on. An app gets both buttons
     /// once it was chosen.
     fn press(&mut self, context: &mut Context, press: Press) -> Option<Screen> {
         if self.stay != Stay::No
@@ -121,9 +120,12 @@ impl App for Slideshow {
             pattern.press(press, context.now);
         } else if press == Press::Side && self.is_for_apps {
             // The title shows that it was chosen, and the app starts afresh.
-            (self.stay, self.has_title, self.since) = (Stay::Chosen, true, None);
+            (self.stay, self.has_title, self.since) = (Stay::Visit, true, None);
+        } else if press == Press::Side && self.stay == Stay::Kept {
+            self.stay = Stay::No;
+            context.settings.start_scene = NOTHING;
         } else if press == Press::Side {
-            self.stay = if self.stay == Stay::Chosen { Stay::No } else { Stay::Chosen };
+            self.stay = Stay::Kept;
         } else {
             self.next(context, true);
         }

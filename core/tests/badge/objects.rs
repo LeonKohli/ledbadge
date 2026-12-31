@@ -35,6 +35,8 @@ fn a_chosen_scene_comes_back_when_the_badge_is_switched_on_or_the_menu_closes() 
     rig.store(Object::Patterns, b"x==0");
     rig.usb(Command::Scene, &[1]);
     assert_eq!(rig.lit(1000), HEIGHT);
+    rig.press(Button::Side);
+    rig.wait(20);
 
     rig.press(Button::TopLong);
     assert_ne!(rig.lit(1020), HEIGHT);
@@ -55,19 +57,61 @@ fn a_chosen_scene_comes_back_when_the_badge_is_switched_on_or_the_menu_closes() 
     assert_eq!(rig.lit(200), 2 * HEIGHT);
 }
 
+/// The scene that the badge starts with after these requests and presses.
+fn start_scene_after(requests: &[(Command, &[u8])], buttons: &[Button]) -> u8 {
+    let mut rig = Rig::new();
+    for &(command, body) in requests {
+        rig.usb(command, body);
+        rig.wait(20);
+    }
+    for &button in buttons {
+        rig.press(button);
+        rig.wait(20);
+    }
+    rig.usb(Command::GetSettings, &[])[5]
+}
+
 #[test]
-fn a_look_at_bad_apple_does_not_replace_the_name_unless_the_side_button_keeps_it() {
-    const BAD_APPLE_ENTRY: u8 = 9;
+fn only_the_side_button_makes_a_scene_the_first_after_the_start() {
+    const TESSERACT: u8 = 208;
     const BAD_APPLE: u8 = 254;
-    for (buttons, start_scene) in [(&[][..], 0), (&[Button::Side], BAD_APPLE)] {
+    const BAD_APPLE_ENTRY: u8 = 9;
+    const APPS_ENTRY: u8 = 8;
+    for (request, scene) in
+        [((Command::Scene, &[TESSERACT][..]), TESSERACT), ((Command::Open, &[BAD_APPLE_ENTRY]), BAD_APPLE)]
+    {
+        assert_eq!(start_scene_after(&[request], &[]), 0);
+        assert_eq!(start_scene_after(&[request], &[Button::Side]), scene);
+        assert_eq!(start_scene_after(&[request], &[Button::Side; 2]), 0);
+    }
+    // There, the side button only opens an app.
+    assert_eq!(start_scene_after(&[(Command::Open, &[APPS_ENTRY])], &[Button::Side]), 0);
+}
+
+#[test]
+fn starts_with_the_name_if_the_chosen_scene_is_gone() {
+    const FILM: u8 = 255;
+    let replace_patterns = |rig: &mut Rig| rig.store(Object::Patterns, b"x==1\nx==0");
+    let break_film = |rig: &mut Rig| {
+        assert_eq!(rig.begin(Link::Usb, Object::Film, 100), Status::Ok);
+        assert_eq!(rig.write(Link::Usb, 0, &[40, 1, 1, 0]), Status::Ok);
+    };
+    for (scene, lose) in [(1, &replace_patterns as &dyn Fn(&mut Rig)), (FILM, &break_film)] {
         let mut rig = Rig::new();
-        rig.usb(Command::Open, &[BAD_APPLE_ENTRY]);
+        rig.store(Object::Name, &name(&[LIT_COLUMN; 2], 0, 5));
+        rig.store(Object::Patterns, b"x==0");
+        rig.store(Object::Film, &[40, 1, 1, 0, 0, 0, 0, 0]);
+        rig.usb(Command::Scene, &[scene]);
         rig.wait(20);
-        for &button in buttons {
-            rig.press(button);
-        }
+        rig.press(Button::Side);
         rig.wait(20);
-        assert_eq!(rig.usb(Command::GetSettings, &[])[5], start_scene);
+        rig.press(Button::Off);
+        rig.wait(20);
+        lose(&mut rig);
+        rig.press(Button::Off);
+        rig.wait(20);
+        rig.restart();
+        assert_eq!(rig.lit(100), 2 * HEIGHT, "scene {scene}");
     }
 }
 

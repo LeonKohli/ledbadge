@@ -100,6 +100,11 @@ export function filmView(panel: Leds): HTMLElement {
       { className: "note" },
       "Up to a minute. The file stays on your device. Only the dots go to the badge.",
     ),
+    h(
+      "p",
+      { className: "note" },
+      "To start the badge with the film, let it run on its own and press the side button of the badge.",
+    ),
   );
 
   // These listeners are outside of the view. The first event after the view was
