@@ -1,5 +1,5 @@
 use super::{App, Context, Press, Screen};
-use crate::canvas::{FULL, WIDTH};
+use crate::canvas::{FULL, Levels, WIDTH};
 use crate::font;
 use crate::math;
 use crate::motion::{ENTER_MILLIS, Entrance, LEAVE_MILLIS, Phase};
@@ -40,11 +40,8 @@ impl NamePages {
             None => context.canvas.columns = picture,
         }
         if matches!(page.effect, TextEffect::Shine | TextEffect::Breathe) {
-            for (x, column) in context.canvas.columns.iter_mut().enumerate() {
-                for (y, level) in column.iter_mut().enumerate() {
-                    *level = shade(page.effect, *level, x, y, elapsed);
-                }
-            }
+            context.platform.load(Overlay::Entrance);
+            shade_all(page.effect, &mut context.canvas.columns, elapsed);
         }
         if elapsed > duration(&page) {
             self.turn(context);
@@ -183,6 +180,17 @@ fn phase(page: &Page, elapsed: u32) -> Option<Phase> {
     })
 }
 
+/// Part of `Overlay::Entrance`.
+#[inline(never)]
+fn shade_all(effect: TextEffect, columns: &mut Levels, elapsed: u32) {
+    for (x, column) in columns.iter_mut().enumerate() {
+        for (y, level) in column.iter_mut().enumerate() {
+            *level = shade(effect, *level, x, y, elapsed);
+        }
+    }
+}
+
+#[inline(always)]
 fn shade(effect: TextEffect, level: u8, x: usize, y: usize, elapsed: u32) -> u8 {
     if level == 0 {
         return 0;

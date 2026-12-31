@@ -152,28 +152,34 @@ const KILL: i32 = 254;
 fn react(food: &mut [i16; PIXELS], growth: &mut [i16; PIXELS]) {
     // Copies of the columns that are overwritten before their neighbours need
     // them.
-    let column =
-        |of: &[i16; PIXELS], x: usize| -> [i16; HEIGHT] { core::array::from_fn(|y| of[x * HEIGHT + y]) };
-    let first = [column(food, 0), column(growth, 0)];
-    let mut left = [column(food, WIDTH - 1), column(growth, WIDTH - 1)];
+    let mut saved = [[[0; HEIGHT]; 2]; 2];
+    let mut first = [[0; HEIGHT]; 2];
+    let last = (WIDTH - 1) * HEIGHT..;
+    for (of, amounts) in [&*food, &*growth].into_iter().enumerate() {
+        first[of].copy_from_slice(&amounts[..HEIGHT]);
+        saved[1][of].copy_from_slice(&amounts[last.clone()]);
+    }
     for x in 0..WIDTH {
-        let here = [column(food, x), column(growth, x)];
-        let right = if x + 1 < WIDTH { [column(food, x + 1), column(growth, x + 1)] } else { first };
+        let at = x * HEIGHT;
+        saved[x % 2][0].copy_from_slice(&food[at..at + HEIGHT]);
+        saved[x % 2][1].copy_from_slice(&growth[at..at + HEIGHT]);
+        let (here, left) = (&saved[x % 2], &saved[(x + 1) % 2]);
         for y in 0..HEIGHT {
             let (above, below) =
                 (if y == 0 { HEIGHT - 1 } else { y - 1 }, if y == HEIGHT - 1 { 0 } else { y + 1 });
-            let spread = |of: usize| {
-                let at = |column: &[[i16; HEIGHT]; 2], y: usize| i32::from(column[of][y]);
-                at(&left, y) + at(&right, y) + at(&here, above) + at(&here, below) - 4 * at(&here, y)
+            let spread = |of: usize, amounts: &[i16; PIXELS]| {
+                let right = *amounts.get(at + HEIGHT + y).unwrap_or(&first[of][y]);
+                let here = &here[of];
+                i32::from(left[of][y]) + i32::from(right) + i32::from(here[above]) + i32::from(here[below])
+                    - 4 * i32::from(here[y])
             };
             let (a, b) = (i32::from(here[0][y]), i32::from(here[1][y]));
             let eaten = (((a * b) >> 12) * b) >> 12;
-            let i = x * HEIGHT + y;
-            food[i] =
-                (a + spread(0) * FOOD_SPREAD / 4096 - eaten + (4096 - a) * FEED / 4096).clamp(0, 4096) as i16;
-            growth[i] = (b + spread(1) * GROWTH_SPREAD / 4096 + eaten - b * (FEED + KILL) / 4096)
+            let (spread_a, spread_b) = (spread(0, food), spread(1, growth));
+            food[at + y] =
+                (a + spread_a * FOOD_SPREAD / 4096 - eaten + (4096 - a) * FEED / 4096).clamp(0, 4096) as i16;
+            growth[at + y] = (b + spread_b * GROWTH_SPREAD / 4096 + eaten - b * (FEED + KILL) / 4096)
                 .clamp(0, 4096) as i16;
         }
-        left = here;
     }
 }

@@ -1,51 +1,58 @@
 //! Pictures that are a function of the place, and the Lorenz attractor.
 
 use super::{HALF, MIDDLE_X, MIDDLE_Y, cycle, paint};
-use crate::canvas::{BRIGHT, Canvas, scale_light};
+use crate::canvas::{BRIGHT, Canvas, HEIGHT, WIDTH, level_of, scale_light};
 use crate::math::{self, ONE, cos, fixed, mul, sin};
 
 #[inline(never)]
 pub(super) fn lava(canvas: &mut Canvas, now: u32) {
     let (slow, fast) = (cycle(now, 9000), cycle(now, 5000));
     // The middle of each drop in sixteenths of a pixel, and its size.
-    let drops: [(i32, i32, i32); 7] = core::array::from_fn(|i| {
+    let drops: [(i32, i32, u32); 7] = core::array::from_fn(|i| {
         let offset = i as i32 * const { fixed(2.4) };
         let x = 4 * ONE + i as i32 * 6 * ONE + 4 * sin(slow + 2 * offset);
         let y = MIDDLE_Y - HALF + 6 * sin(if i % 2 == 0 { slow } else { fast } + offset);
         (x >> 12, y >> 12, [90, 130, 160, 110, 150, 100, 140][i] << 12)
     });
-    paint(&mut canvas.columns, |x, y| {
-        let heat = heat_at(&drops, x >> 12, y >> 12);
-        // The edge of a drop is where the heat goes from 190 to 254.
-        let edge = ((heat - 190) * 4).clamp(0, 256) as u32;
-        scale_light(18_000 + 40 * heat.min(1000) as u32, edge)
-    });
-}
-
-#[inline(never)]
-fn heat_at(drops: &[(i32, i32, i32); 7], x: i32, y: i32) -> i32 {
-    drops
-        .iter()
-        .map(|&(drop_x, drop_y, size)| {
-            let (dx, dy) = (x - drop_x, y - drop_y);
-            size / (dx * dx + dy * dy + 256)
-        })
-        .sum()
+    for (x, column) in canvas.columns.iter_mut().enumerate() {
+        let mut heats = [0; HEIGHT];
+        for &(drop_x, drop_y, size) in &drops {
+            let dx = ((x as i32) << 4) - drop_x;
+            let across = (dx * dx + 256) as u32;
+            let mut dy = -drop_y;
+            for heat in &mut heats {
+                *heat += size / (across + (dy * dy) as u32);
+                dy += 16;
+            }
+        }
+        for (level, heat) in column.iter_mut().zip(heats) {
+            // The edge of a drop is where the heat goes from 190 to 254.
+            let edge = (heat.max(190) - 190).min(64) * 4;
+            *level = level_of(scale_light(18_000 + 40 * heat.min(1000), edge));
+        }
+    }
 }
 
 #[inline(never)]
 pub(super) fn julia(canvas: &mut Canvas, now: u32) {
     let angle = const { fixed(2.35) } + sin(cycle(now, 10_000)) * 4 / 5;
     let (cx, cy) = (mul(const { fixed(0.7885) }, cos(angle)), mul(const { fixed(0.7885) }, sin(angle)));
-    paint(&mut canvas.columns, |x, y| {
-        let steps = escape((x - MIDDLE_X + HALF) / 13, (y - MIDDLE_Y + HALF) / 13, cx, cy);
-        // Points next to the set take the most steps and glow.
-        if steps == MAX_STEPS << 8 {
-            return 0;
+    let place = |i: usize, middle: i32| (((i as i32) << 16) - middle + HALF) / 13;
+    // A turn by 180 degrees leaves the picture as it is.
+    for x in 0..WIDTH / 2 {
+        for y in 0..HEIGHT {
+            let steps = escape(place(x, MIDDLE_X), place(y, MIDDLE_Y), cx, cy);
+            // Points next to the set take the most steps and glow.
+            let level = if steps == MAX_STEPS << 8 {
+                0
+            } else {
+                let light = (steps * 255 / (15 << 8)).pow(2).min(BRIGHT);
+                level_of(light * light / BRIGHT)
+            };
+            canvas.columns[x][y] = level;
+            canvas.columns[WIDTH - 1 - x][HEIGHT - 1 - y] = level;
         }
-        let light = (steps * 255 / (15 << 8)).pow(2).min(BRIGHT);
-        light * light / BRIGHT
-    });
+    }
 }
 
 const MAX_STEPS: u32 = 24;

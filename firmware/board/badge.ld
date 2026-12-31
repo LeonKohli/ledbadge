@@ -66,7 +66,7 @@ SECTIONS
     OVERLAY : NOCROSSREFS
     {
         .overlay_pattern { *(.text.*badge_core7pattern3run*); . = ALIGN(4); }
-        .overlay_entrance { *(.text.*badge_core6motion*11draw_letter* .text.*badge_core6motion*11draw_pixels*); . = ALIGN(4); }
+        .overlay_entrance { *(.text.*badge_core6motion*11draw_letter* .text.*badge_core6motion*11draw_pixels* .text.*badge_core4apps8name_tag9shade_all*); . = ALIGN(4); }
         .overlay_film { *(.text.*badge_core4film*4Film4draw* .text.*badge_core4film*4Film12next_picture* .text.*badge_core4film*5learn* .text.*badge_core4film*9next_byte*); . = ALIGN(4); }
         .overlay_eyes { *(.text.*badge_core4apps4eyes*4Face4draw*); . = ALIGN(4); }
         .overlay_letters { *(.text.*badge_core6effect7letters*); . = ALIGN(4); }
