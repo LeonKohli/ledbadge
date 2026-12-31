@@ -361,6 +361,36 @@ fn the_menu_opens_where_it_was_left_until_the_name_is_shown() {
 }
 
 #[test]
+fn the_menu_starts_over_once_something_else_has_taken_its_place() {
+    const PRESSES_TO_MORE: usize = 6;
+    const DONUT: u8 = FIRST_EFFECT + 7;
+    let mut rig = Rig::new();
+    rig.usb(Command::Scene, &[DONUT]);
+    rig.wait(20);
+    let menu_after = |rig: &mut Rig, wait| {
+        rig.wait(wait);
+        rig.press(Button::TopLong);
+        rig.frame(rig.now() + 20)
+    };
+    let first = menu_after(&mut rig, 20);
+    let open_clock = |rig: &mut Rig, buttons: usize| {
+        let to_clock =
+            [&[Button::Top; PRESSES_TO_MORE][..], &[Button::Side, Button::Top, Button::Side]].concat();
+        for &button in &to_clock[..buttons] {
+            rig.press(button);
+            rig.wait(20);
+        }
+    };
+    // The second menu closes by itself.
+    open_clock(&mut rig, PRESSES_TO_MORE + 2);
+    assert!(menu_after(&mut rig, 16_000) == first);
+    // A computer shows a scene in place of an app from the second menu.
+    open_clock(&mut rig, PRESSES_TO_MORE + 3);
+    rig.usb(Command::Scene, &[DONUT]);
+    assert!(menu_after(&mut rig, 20) == first);
+}
+
+#[test]
 fn the_side_button_makes_it_darker_and_then_brighter_without_a_jump() {
     let mut rig = Rig::new();
     let steps = [(); 7].map(|()| {

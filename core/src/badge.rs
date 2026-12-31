@@ -115,7 +115,7 @@ impl Badge {
         }
         self.check_battery(platform);
         if self.screen.is_menu() && now.wrapping_sub(self.pressed_at) > MENU_MILLIS {
-            self.screen = Screen::start(self.settings.start_scene);
+            self.show(Screen::start(self.settings.start_scene));
         }
         if matches!(self.screen, Screen::Name(_)) {
             self.menu_places = [0; 2];
@@ -206,9 +206,16 @@ impl Badge {
         if !connected {
             self.uploads.phone_disconnected();
         } else if self.screen.is_pairing() {
-            self.screen = Screen::start(self.settings.start_scene);
+            self.show(Screen::start(self.settings.start_scene));
             let _ = self.message.show("Paired", self.now);
         }
+    }
+
+    /// Goes to a screen that the user did not open through the menu.
+    fn show(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.menu_places = [0; 2];
+        self.is_from_more = false;
     }
 
     /// Handles a request. Returns `None` if the packet is malformed.
@@ -238,7 +245,7 @@ impl Badge {
     ) -> Option<()> {
         match command {
             Command::Hello => self.describe(platform, response),
-            Command::Scene => self.screen = Screen::scene(*body.first()?),
+            Command::Scene => self.show(Screen::scene(*body.first()?)),
             Command::SetTime => {
                 let millis = u64::from_le_bytes(bytes_at(body, 0)?);
                 if millis >= CLOCK_END_MILLIS {
@@ -287,7 +294,7 @@ impl Badge {
                     self.settings.start_scene = NOTHING;
                 }
                 if object != Object::Firmware {
-                    self.screen = Screen::showing(object);
+                    self.show(Screen::showing(object));
                 }
             }
             Command::Try => return self.try_formula(body, response),
@@ -333,7 +340,7 @@ impl Badge {
         let (&start, text) = body.split_first()?;
         let start = usize::from(start);
         if start == 0 && text.is_empty() {
-            self.screen = Screen::name();
+            self.show(Screen::name());
             return Some(());
         }
         let end = start + text.len();
@@ -341,7 +348,7 @@ impl Badge {
         let mut pattern = Pattern::new();
         match pattern.parse(core::str::from_utf8(self.formula.get(..end)?).ok()?) {
             Ok(()) => {
-                self.screen = Screen::trying(pattern, self.now);
+                self.show(Screen::trying(pattern, self.now));
                 Some(())
             }
             Err(error) => {
