@@ -284,6 +284,7 @@ impl Badge {
                 let (_, mut context) = self.split(platform);
                 let screen = open(&mut context);
                 self.show(screen);
+                self.pressed_at = self.now;
             }
             Command::Input => {
                 let (&seconds, numbers) = body.split_first()?;
