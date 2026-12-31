@@ -18,6 +18,8 @@ pub struct Board {
     pub millivolts: u16,
     /// The power fails during the last of this many flash accesses.
     pub power_fails_after: Option<u32>,
+    /// The flash does not take this write, counted from 0.
+    pub lost_write: Option<u32>,
 }
 
 impl Board {
@@ -52,6 +54,12 @@ impl Platform for Board {
 
     fn flash_write(&mut self, address: u32, data: &[u8]) {
         assert!(address.is_multiple_of(4));
+        if let Some(left) = self.lost_write {
+            self.lost_write = left.checked_sub(1);
+            if left == 0 {
+                return;
+            }
+        }
         let data = &data[..self.powered(data.len())];
         for (stored, byte) in self.flash[address as usize..].iter_mut().zip(data) {
             // As in real flash, writing can only clear bits.
@@ -126,6 +134,7 @@ impl Rig {
             installed: None,
             millivolts: 4000,
             power_fails_after: None,
+            lost_write: None,
         };
         let badge = Box::new(Badge::new(&mut board));
         Self { board, badge }

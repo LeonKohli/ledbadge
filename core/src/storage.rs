@@ -191,8 +191,13 @@ impl Upload {
             return false;
         }
         if self.object.header() > 0 {
-            let header = u64::from(self.total) << 32 | u64::from(MAGIC);
-            platform.flash_write(start, &header.to_le_bytes());
+            let header = (u64::from(self.total) << 32 | u64::from(MAGIC)).to_le_bytes();
+            platform.flash_write(start, &header);
+            let mut stored = [0; HEADER as usize];
+            platform.flash_read(start, &mut stored);
+            if stored != header {
+                return false;
+            }
         }
         if let Some(old) = self.old {
             invalidate(platform, old);

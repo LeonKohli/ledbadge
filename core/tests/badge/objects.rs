@@ -180,6 +180,20 @@ fn a_power_failure_leaves_an_object_whole() {
 }
 
 #[test]
+fn a_write_that_the_flash_does_not_take_leaves_the_old_or_the_new_object() {
+    for object in [Object::Name, Object::Patterns] {
+        for lost in 0..5 {
+            let mut rig = Rig::new();
+            rig.store(object, b"x==1");
+            rig.board.lost_write = Some(lost);
+            rig.upload(Link::Usb, object, b"y==2");
+            let stored = rig.read(object);
+            assert!(stored == b"x==1" || stored == b"y==2", "without write {lost}: {stored:?}");
+        }
+    }
+}
+
+#[test]
 fn a_leaving_phone_does_not_abort_an_upload_over_usb() {
     let mut rig = Rig::new();
     rig.phone_connected(true);
