@@ -1,5 +1,5 @@
 use super::{App, Context, Press, Screen};
-use crate::canvas::{Canvas, FULL, HEIGHT, WIDTH, scale_light};
+use crate::canvas::{BRIGHT, Canvas, HEIGHT, WIDTH, scale_light};
 use crate::math::{self, ONE, fixed, mul};
 
 /// The shape of an eye, in pixels. Moods differ only in these numbers.
@@ -160,7 +160,6 @@ impl Face {
     /// -1.
     #[inline(never)]
     fn draw(&self, middle: (i32, i32), side: i32, canvas: &mut Canvas) {
-        const LIGHT: u32 = FULL as u32 * FULL as u32;
         for x in 0..WIDTH as i32 {
             let from_middle = side * ((x << 16) - middle.0);
             if from_middle.abs() > self.half_width + ONE {
@@ -168,7 +167,7 @@ impl Face {
             }
             for y in 0..HEIGHT as i32 {
                 let part = self.coverage(from_middle, (y << 16) - middle.1);
-                canvas.add_light(x, y, scale_light(LIGHT, part as u32 >> 8));
+                canvas.add_light(x, y, scale_light(BRIGHT, part as u32 >> 8));
             }
         }
     }

@@ -2,15 +2,13 @@
 //! many steps for each pixel. The first seven change the name in the canvas, the
 //! others draw a picture of their own.
 
-use crate::canvas::{Canvas, HEIGHT, Levels, WIDTH, sample_light, scale_light};
+use crate::canvas::{BRIGHT, Canvas, HEIGHT, Levels, WIDTH, level_of, light_of, sample_light, scale_light};
 use crate::math::{self, ONE, TAU, cos, fixed, mul, sin};
 
 const PIXELS: usize = WIDTH * HEIGHT;
 const HALF: i32 = ONE / 2;
 const MIDDLE_X: i32 = WIDTH as i32 * HALF;
 const MIDDLE_Y: i32 = HEIGHT as i32 * HALF;
-/// The light of a fully lit pixel.
-const BRIGHT: u32 = 255 * 255;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -147,11 +145,11 @@ impl Effect {
             let Ok(home) = usize::try_from(canvas.effect_memory[0][at]) else { continue };
             let delay = (home / HEIGHT) as i32 * 24;
             let progress = ease((time as i32 - RETURNING as i32 - delay) * ONE / FLIGHT);
-            let level = u32::from(canvas.name[home / HEIGHT][home % HEIGHT]).max(96);
+            let level = canvas.name[home / HEIGHT][home % HEIGHT].max(96);
             let between =
                 |from: usize, to: usize| ((from as i32) << 16) + (to as i32 - from as i32) * progress;
             let (x, y) = (between(at / HEIGHT, home / HEIGHT), between(at % HEIGHT, home % HEIGHT));
-            canvas.splat(x, y, level * level);
+            canvas.splat(x, y, light_of(level));
         }
     }
 
@@ -209,8 +207,7 @@ impl Effect {
         let coral = (coral >> 8).clamp(0, 256) as u32;
         for (level, &growth) in canvas.columns.as_flattened_mut().iter_mut().zip(&*growth) {
             let grown = ((i32::from(growth) - 700) * 90).clamp(0, BRIGHT as i32) as u32;
-            let name = u32::from(*level) * u32::from(*level);
-            *level = level_of(scale_light(grown, coral) + scale_light(name, 256 - coral));
+            *level = level_of(scale_light(grown, coral) + scale_light(light_of(*level), 256 - coral));
         }
     }
 }
@@ -267,11 +264,7 @@ pub fn cycle(now: u32, period: u32) -> i32 {
     ((now % period) * TAU as u32 / period) as i32
 }
 
-fn level_of(light: u32) -> u8 {
-    crate::canvas::level_of(light.min(BRIGHT))
-}
-
-/// Sets every pixel to the light at its position, which is limited to `BRIGHT`.
+/// Sets every pixel to the light at its position.
 #[inline(always)]
 fn paint(columns: &mut Levels, light: impl Fn(i32, i32) -> u32) {
     for (x, column) in columns.iter_mut().enumerate() {
@@ -330,10 +323,9 @@ fn spin(canvas: &mut Canvas, now: u32) {
             for (y, level) in column.iter_mut().enumerate() {
                 let cover = sample_light(&canvas.name, from, (y as i32) << 16) >> 8;
                 if cover > 0 {
-                    let covered = u32::from(*level) * u32::from(*level);
                     *level = level_of(
                         scale_light(scale_light(BRIGHT, shade), cover)
-                            + scale_light(covered, 256 - cover.min(256)),
+                            + scale_light(light_of(*level), 256 - cover.min(256)),
                     );
                 }
             }
@@ -363,7 +355,7 @@ fn swarm(canvas: &mut Canvas, now: u32) {
             let y = MIDDLE_Y - HALF + 7 * sin(4 * turn + offset / 2) / 2 + 2 * sin(5 * turn + offset);
             place = (home_x + mul(x - home_x, away), home_y + mul(y - home_y, away));
         }
-        canvas.splat(place.0, place.1, u32::from(level) * u32::from(level));
+        canvas.splat(place.0, place.1, light_of(level));
     }
 }
 

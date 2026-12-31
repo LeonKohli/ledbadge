@@ -18,6 +18,8 @@ pub const FRAME_BYTES: usize = WIDTH * HEIGHT / 2;
 pub type Levels = [[u8; HEIGHT]; WIDTH];
 
 pub const FULL: u8 = 255;
+/// The light of a fully lit pixel.
+pub const BRIGHT: u32 = light_of(FULL);
 
 pub struct Canvas {
     pub columns: Levels,
@@ -58,7 +60,7 @@ impl Canvas {
         if let Some(pixel) = self.columns.get_mut(x).and_then(|column| column.get_mut(y))
             && light > 0
         {
-            *pixel = level_of(u32::from(*pixel) * u32::from(*pixel) + light);
+            *pixel = level_of(light_of(*pixel) + light);
         }
     }
 
@@ -171,8 +173,7 @@ pub const fn scale_light(light: u32, part: u32) -> u32 {
 #[inline(never)]
 pub fn sample_light(picture: &[[u8; HEIGHT]], x: i32, y: i32) -> u32 {
     let at = |x: i32, y: i32| {
-        let level = picture.get(x as usize).and_then(|column| column.get(y as usize)).copied().unwrap_or(0);
-        u32::from(level) * u32::from(level)
+        light_of(picture.get(x as usize).and_then(|column| column.get(y as usize)).copied().unwrap_or(0))
     };
     let (right, below) = ((x >> 8 & 0xff) as u32, (y >> 8 & 0xff) as u32);
     let (x, y) = (x >> 16, y >> 16);
@@ -181,7 +182,12 @@ pub fn sample_light(picture: &[[u8; HEIGHT]], x: i32, y: i32) -> u32 {
     (light * light) >> 16
 }
 
-/// The level that belongs to an amount of light: its square root.
+pub const fn light_of(level: u8) -> u32 {
+    level as u32 * level as u32
+}
+
+/// The level that belongs to an amount of light: its square root, and `FULL` from
+/// `BRIGHT` on.
 #[inline(never)]
 pub fn level_of(light: u32) -> u8 {
     let mut level = 0;

@@ -6,7 +6,7 @@
 //! The places follow the order in which the badges joined, from left to right.
 
 use super::{App, Context, Press, Screen};
-use crate::canvas::{Canvas, FULL, HEIGHT, WIDTH, scale_light};
+use crate::canvas::{BRIGHT, Canvas, FULL, HEIGHT, WIDTH, scale_light};
 use crate::effect::cycle;
 use crate::math::{ONE, fixed, hypot, mul, sin};
 use crate::platform::Beacon;
@@ -21,8 +21,6 @@ const IN_STEP_MILLIS: i32 = 50;
 const ROUNDING_MILLIS: i32 = 1;
 const FORGET_MILLIS: u32 = 3000;
 const TURN_MILLIS: u32 = 20_000;
-/// The light of a fully lit pixel.
-const BRIGHT: u32 = FULL as u32 * FULL as u32;
 
 /// What a badge tells about itself, in the time of the common clock.
 #[derive(Clone, Copy)]

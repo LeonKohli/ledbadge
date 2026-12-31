@@ -3,7 +3,7 @@
 //! Every movement is a function from the time to a `Pose` or to the place of a
 //! pixel, so nothing has to be kept between frames.
 
-use crate::canvas::{Canvas, HEIGHT, Levels, WIDTH, sample_light, scale_light};
+use crate::canvas::{Canvas, HEIGHT, Levels, WIDTH, light_of, sample_light, scale_light};
 use crate::math::{self, ONE, fixed, mul};
 
 /// Leaves time for the last letter to arrive.
@@ -166,7 +166,7 @@ impl Entrance {
         let hash = math::hash((x * HEIGHT + y) as u32 + 1);
         let random = |shift: u32| (hash >> shift & 0xff) as i32 * 257;
         let (home_x, home_y) = (fixed_pixel(x), fixed_pixel(y));
-        let light = u32::from(level) * u32::from(level);
+        let light = light_of(level);
         match (self, phase) {
             (Self::Swarm, Phase::Entering(millis)) => {
                 let delay = x as i32 * 6 + (hash >> 24) as i32 * 200 / 256;

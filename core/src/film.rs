@@ -9,7 +9,7 @@
 //! it takes: a pixel that stays as its neighbours do costs a hundredth of a bit.
 //! The crate `badge-film` encodes films with the same questions.
 
-use crate::canvas::{Canvas, HEIGHT, Levels, WIDTH, level_of};
+use crate::canvas::{Canvas, HEIGHT, Levels, WIDTH, level_of, light_of};
 use crate::platform::Platform;
 use crate::storage::Object;
 
@@ -144,9 +144,11 @@ impl Film {
         let shown = |level: u8| (u32::from(level).min(max) * 255 / max) as u8;
         for (pixel, both) in canvas.columns.as_flattened_mut().iter_mut().zip(canvas.last.as_flattened()) {
             let (old, new) = (shown(both >> 4), shown(both & 15));
-            let light = |level: u8| u32::from(level) * u32::from(level);
-            *pixel =
-                if old == new { new } else { level_of((light(old) * (256 - part) + light(new) * part) >> 8) };
+            *pixel = if old == new {
+                new
+            } else {
+                level_of((light_of(old) * (256 - part) + light_of(new) * part) >> 8)
+            };
         }
     }
 }
