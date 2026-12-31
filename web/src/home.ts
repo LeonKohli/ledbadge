@@ -73,15 +73,13 @@ function initCopy(command: Element): void {
   command.append(label);
 }
 
-/** Changes the user's name as a creature shows it, and offers a way back once the editor is open. */
-function wear(what: string, apply: () => void): void {
-  const { pages, backdrop } = state;
-  apply();
-  const undo = (): void => {
-    change({ pages, backdrop });
+/** Offers a way back once the editor is open, after the user's name was changed to what a creature shows. */
+function offerUndo(what: string, undo: () => void): void {
+  const goBack = (): void => {
+    undo();
     location.hash = "home";
   };
-  addEventListener("hashchange", () => toast(`${what} changed`, undo), { once: true });
+  addEventListener("hashchange", () => toast(`${what} changed`, goBack), { once: true });
 }
 
 /** A creature of the front page and what its link opens in the editor. */
@@ -104,7 +102,11 @@ function initDemos(patterns: readonly string[]): void {
   const demos: Record<string, Demo> = {
     name: {
       prepare: wearName(flip, 0),
-      open: () => wear("Animation", () => changePage(0, flip)),
+      open: () => {
+        const { motion, entrance } = state.pages[0] ?? DEFAULT_PAGE;
+        changePage(0, flip);
+        offerUndo("Animation", () => changePage(0, { motion, entrance }));
+      },
     },
     shapes: {
       prepare: showAlone({ scene: effect("Tesseract") }),
@@ -123,11 +125,12 @@ function initDemos(patterns: readonly string[]): void {
     clock: { prepare: showAlone({ app: MenuEntry.Clock }), open: () => show({ app: MenuEntry.Clock }) },
     backdrop: {
       prepare: wearName({ motion: 0, entrance: 0 }, sand),
-      open: () =>
-        wear("Effect", () => {
-          change({ backdrop: sand });
-          show({ name: true });
-        }),
+      open: () => {
+        const { backdrop } = state;
+        change({ backdrop: sand });
+        show({ name: true });
+        offerUndo("Effect", () => change({ backdrop }));
+      },
     },
   };
   for (const link of byId("features", HTMLElement).querySelectorAll("a")) {

@@ -152,11 +152,11 @@ export function nameView(panel: Leds): HTMLElement {
     }
     actions.append(
       button("Replace with text", "", () => {
-        const { pages } = state;
-        changePage(currentIndex, { picture: null });
+        const index = currentIndex;
+        changePage(index, { picture: null });
         render();
         toast("Drawing deleted", () => {
-          change({ pages });
+          changePage(index, { picture });
           render();
         });
       }),
