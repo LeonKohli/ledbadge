@@ -506,13 +506,13 @@ impl Parser<'_> {
 
 fn number(token: &str) -> Option<i32> {
     let (whole, part) = token.split_once('.').unwrap_or((token, ""));
-    if whole.is_empty() && part.is_empty() {
+    if whole.is_empty() && part.is_empty() || !part.bytes().all(|digit| digit.is_ascii_digit()) {
         return None;
     }
     let whole = if whole.is_empty() { 0 } else { whole.parse::<u16>().ok()? };
     let (mut fraction, mut scale) = (0u64, 1u64);
     for digit in part.bytes().take(6) {
-        fraction = fraction * 10 + u64::from((digit as char).to_digit(10)?);
+        fraction = fraction * 10 + u64::from(digit - b'0');
         scale *= 10;
     }
     let value = (u64::from(whole) << 16) + (fraction << 16) / scale;
@@ -569,7 +569,9 @@ mod tests {
 
     #[test]
     fn reports_where_a_formula_is_wrong() {
-        for (source, at) in [("", 0), ("1+", 2), ("sin(x", 5), ("foo(1)", 0), ("1 2", 2), ("ü", 0)] {
+        for (source, at) in
+            [("", 0), ("1+", 2), ("sin(x", 5), ("foo(1)", 0), ("1 2", 2), ("0.1234567t", 0), ("ü", 0)]
+        {
             assert_eq!(Pattern::new().parse(source), Err(Error::Unexpected(at)), "{source}");
         }
     }
