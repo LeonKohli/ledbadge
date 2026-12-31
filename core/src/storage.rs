@@ -44,7 +44,7 @@ pub const FIRMWARE_HEAD: usize = 12;
 /// Whether an image of `len` bytes that starts with `head` is a whole firmware for
 /// this badge. Up to version 1.4.0, images did not contain their length.
 pub fn is_firmware(head: &[u8; FIRMWARE_HEAD], len: u32) -> bool {
-    head[4..8] == FIRMWARE_MARK && head[8..] == len.to_le_bytes()
+    len >= FIRMWARE_HEAD as u32 && head[4..8] == FIRMWARE_MARK && head[8..] == len.to_le_bytes()
 }
 
 /// Something that is stored on the badge. The numbers are part of the protocol,

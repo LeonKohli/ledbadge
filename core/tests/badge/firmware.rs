@@ -13,6 +13,8 @@ fn image() -> Vec<u8> {
 fn an_image_for_another_device_or_with_a_part_missing_is_refused() {
     for image in [&[0; 300][..], &[], &image()[..200], &image()[..8]] {
         let mut rig = Rig::new();
+        // What an older image leaves there, which does not contain its length.
+        rig.board.flash_write(STAGING, b"\0\0\0\0LEDB\0\0\0\0");
         assert_eq!(rig.upload(Link::Usb, Object::Firmware, image), Status::Invalid);
         rig.wait(FRAME_MILLIS);
         assert_eq!(rig.board.installed, None);
