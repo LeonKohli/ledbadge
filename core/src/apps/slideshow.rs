@@ -60,7 +60,7 @@ impl Slideshow {
 
     /// Stays on a formula that is not stored.
     pub fn trying(pattern: Pattern, now: u32) -> Self {
-        Self { since: Some(now), scene: Scene::Pattern(pattern), ..Self::kept(NOTHING) }
+        Self { since: Some(now), scene: Scene::Pattern(pattern), ..Self::visiting(NOTHING) }
     }
 
     /// The scene that the user keeps, if it is stored.

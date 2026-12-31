@@ -92,6 +92,8 @@ fn only_the_side_button_makes_a_scene_the_first_after_the_start() {
         assert_eq!(start_scene_after(&[request], &[Button::Side]), scene);
         assert_eq!(start_scene_after(&[request], &[Button::Side; 2]), 0);
     }
+    // A formula that is tried does not make the scene after it the first either.
+    assert_eq!(start_scene_after(&[(Command::Try, b"\0x")], &[Button::Top]), 0);
     // There, the side button only opens an app.
     assert_eq!(start_scene_after(&[(Command::Open, &[APPS_ENTRY])], &[Button::Side]), 0);
 }
