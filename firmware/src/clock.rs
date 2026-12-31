@@ -251,72 +251,62 @@ const LENGTH: u8 = 0x07;
 const IS_DONE: u8 = 0x08;
 const COUNT_ON: u8 = 0x20;
 
-/// Cycles in the periods that the chip counts.
-fn count() -> i32 {
-    let count = COUNT.read() & COUNT_MASK;
-    i32::from(count) + i32::from(OVERFLOWS.read()) * i32::from(COUNT_MASK)
+/// Cycles in 2^(length + 1) periods of the oscillator. The counter is never reset, so only the
+/// difference between two measurements counts.
+fn measure() -> i32 {
+    while !COUNT_CONTROL.has(IS_DONE) {}
+    let before = COUNT.read() & COUNT_MASK;
+    while COUNT_CONTROL.has(IS_DONE) {}
+    COUNT.set(CLEAR_OVERFLOWS);
+    while !COUNT_CONTROL.has(IS_DONE) {}
+    let after = COUNT.read() & COUNT_MASK;
+    i32::from(after) - i32::from(before) + i32::from(OVERFLOWS.read()) * i32::from(COUNT_MASK + 1)
 }
 
-/// `error / step`, rounded away from zero.
-fn steps(error: i32, step: i32) -> u16 {
-    ((error / step + if error > 0 { 1 } else { -1 }) / 2) as u16
+/// The lowest 5 bits of the tune value are the coarse steps, the 8 above them the fine ones.
+const COARSE: u16 = 0x1F;
+const FINE_SHIFT: u16 = 5;
+const FINE_MIDDLE: u16 = 0x80 << FINE_SHIFT;
+
+/// Changes the speed until `length` takes `cycles`, but for less than one `step`.
+fn approach(length: u8, cycles: i32, step: i32, shift: u16) {
+    const ATTEMPTS: usize = 6;
+    while COUNT_CONTROL.read() & LENGTH != length {
+        unlock();
+        COUNT_CONTROL.replace(LENGTH, length);
+    }
+    for _ in 0..ATTEMPTS {
+        let steps = (measure() - cycles) / step;
+        if steps == 0 {
+            break;
+        }
+        let tune = OSCILLATOR_TUNE.read().wrapping_add((steps as u16) << shift);
+        unlock();
+        OSCILLATOR_TUNE.write(tune);
+    }
 }
 
-fn tune(steps: u16) {
-    unlock();
-    OSCILLATOR_TUNE.write(OSCILLATOR_TUNE.read().wrapping_add(steps));
-}
-
-/// Calibration_LSI of WCH's library, with Level_128: first coarsely, then finely.
+/// The numbers come from Calibration_LSI of WCH's library, which corrects the fine steps once
+/// without another measurement. That often leaves an error of several percent.
 fn tune_oscillator() {
-    const SHORT: u8 = 1;
-    const LONG: u8 = 5;
-    const COARSE_COUNT: i32 = 3662;
-    const COARSE_TOLERANCE: i32 = 67;
-    const FINE_COUNT: i32 = 234_375;
-
     unlock();
     CONFIG.set(FILTER);
     CONFIG.clear(FILTER);
     unlock();
     CRYSTAL_TUNE.clear(3);
     CRYSTAL_TUNE.set(1);
+    // The value from before a restart is still there. From the end of their range, the fine
+    // steps would wrap around to the other one, which is 6 percent away.
+    let tune = OSCILLATOR_TUNE.read() & COARSE | FINE_MIDDLE;
+    unlock();
+    OSCILLATOR_TUNE.write(tune);
 
-    unlock();
-    COUNT_CONTROL.clear(LENGTH);
-    COUNT_CONTROL.set(SHORT);
-    unlock();
-    COUNT_CONTROL.set(COUNT_ON);
-    COUNT.set(CLEAR_OVERFLOWS);
     while !COUNT_CONTROL.has(COUNT_ON) {
         unlock();
         COUNT_CONTROL.set(COUNT_ON);
     }
-    for attempt in 0.. {
-        while !COUNT_CONTROL.has(IS_DONE) {}
-        COUNT.read();
-        while COUNT_CONTROL.has(IS_DONE) {}
-        COUNT.set(CLEAR_OVERFLOWS);
-        while !COUNT_CONTROL.has(IS_DONE) {}
-        let error = count() - COARSE_COUNT;
-        if attempt > 2 || attempt > 0 && error.abs() < COARSE_TOLERANCE {
-            break;
-        }
-        tune(steps(error * 2, 74));
-    }
-
-    while !COUNT_CONTROL.has(IS_DONE) {}
-    COUNT.read();
-    COUNT.set(CLEAR_OVERFLOWS);
+    approach(1, 3662, 74, 0);
+    approach(5, 234_375, 55, FINE_SHIFT);
     unlock();
-    COUNT_CONTROL.clear(LENGTH);
-    COUNT_CONTROL.set(LONG);
-    while COUNT_CONTROL.read() & LENGTH != LONG {
-        unlock();
-        COUNT_CONTROL.set(LONG);
-    }
-    while COUNT_CONTROL.has(IS_DONE) {}
-    while !COUNT_CONTROL.has(IS_DONE) {}
-    tune(steps((count() - FINE_COUNT) * 200, 5464) << 5);
     COUNT_CONTROL.clear(COUNT_ON);
 }
