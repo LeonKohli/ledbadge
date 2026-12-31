@@ -7,10 +7,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define LED_COLS 44
-#define LED_ROWS 11
-/* Size of the USB endpoints, and of the largest request or response. */
-#define PACKET 64
+/* build.rs defines these from the constants in Rust:
+ * LED_COLS and LED_ROWS, the size of the display.
+ * PACKET, the size of the USB endpoints, and of the largest request or response.
+ * RADIO_MAX_PAYLOAD, the most that radio_start_sending and radio_reply take. */
 
 /* The same numbers as Button in core/src/platform.rs. */
 enum board_button {
@@ -95,7 +95,6 @@ void usb_send(const uint8_t *data, uint8_t len);
 /* The Radio trait of ble/src/radio.rs, which explains these functions and the
  * unit of all times. The radio interrupt calls them, too. The main loop has to
  * mask it first, with radio_lock. */
-#define RADIO_MAX_PAYLOAD 80
 uint32_t radio_now(void);
 void radio_set_alarm(uint32_t at);
 void radio_start_sending(uint8_t channel, uint32_t access_address, uint32_t crc_init, uint8_t header,

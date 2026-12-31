@@ -34,10 +34,6 @@ mod c {
     }
 }
 
-/// `RADIO_MAX_PAYLOAD` in `board/board.h`.
-const DRIVER_MAX_PAYLOAD: usize = 80;
-const _: () = assert!(MAX_SEALED <= DRIVER_MAX_PAYLOAD, "the driver's buffer is too small");
-
 pub struct Hardware;
 
 impl Radio for Hardware {
@@ -50,7 +46,7 @@ impl Radio for Hardware {
     }
 
     fn start_sending(&mut self, channel: Channel, [header, _]: [u8; 2], payload: &[u8]) {
-        let len = payload.len().min(DRIVER_MAX_PAYLOAD) as u8;
+        let len = payload.len().min(MAX_SEALED) as u8;
         let Channel { index, access_address, crc_init } = channel;
         // SAFETY: `payload` has at least `len` bytes, which the function copies.
         unsafe { c::radio_start_sending(index, access_address, crc_init, header, payload.as_ptr(), len) }
@@ -61,7 +57,7 @@ impl Radio for Hardware {
     }
 
     fn reply(&mut self, [header, _]: [u8; 2], payload: &[u8]) {
-        let len = payload.len().min(DRIVER_MAX_PAYLOAD) as u8;
+        let len = payload.len().min(MAX_SEALED) as u8;
         // SAFETY: as above.
         unsafe { c::radio_reply(header, payload.as_ptr(), len) }
     }

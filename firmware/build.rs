@@ -11,27 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let curve = root.join("p256-m");
     let board = root.join("board");
 
-    let mut build = cc::Build::new();
-    build
-        .compiler("riscv-none-elf-gcc")
-        .archiver("riscv-none-elf-ar")
-        .no_default_flags(true)
-        .flags(["-march=rv32imac_zicsr_zifencei", "-mabi=ilp32", "-msmall-data-limit=8"])
-        .flags(["-Os", "-ffunction-sections", "-fdata-sections"])
-        // Only WCH's own compiler knows their interrupt attribute.
-        .define("INT_SOFT", None)
-        // One section for each function that runs from RAM, so that the linker
-        // can drop the unused ones.
-        .define("__HIGH_CODE", "HIGH_CODE(__LINE__)")
-        .define("HIGH_CODE(line)", "HIGH_CODE_SECTION(line)")
-        .define("HIGH_CODE_SECTION(line)", "__attribute__((section(\".highcode.\" #line)))")
-        // The internal RC oscillator with 32768 Hz.
-        .define("CLK_OSC32K", "2")
-        .flag("-isystem")
-        .flag(vendor.join("inc"))
-        .include(&curve)
-        .include(&board);
-
+    let mut build = common_build(&vendor, &curve, &board);
     build.clone().warnings(false).files(sources(&vendor)?).link_lib_modifier("+whole-archive").compile("wch");
     build
         .clone()
@@ -74,6 +54,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed={}", curve.display());
     println!("cargo:rerun-if-changed={}", board.display());
     Ok(())
+}
+
+/// The settings for all C code, and the constants that it shares with Rust.
+fn common_build(vendor: &Path, curve: &Path, board: &Path) -> cc::Build {
+    let mut build = cc::Build::new();
+    build
+        .compiler("riscv-none-elf-gcc")
+        .archiver("riscv-none-elf-ar")
+        .no_default_flags(true)
+        .flags(["-march=rv32imac_zicsr_zifencei", "-mabi=ilp32", "-msmall-data-limit=8"])
+        .flags(["-Os", "-ffunction-sections", "-fdata-sections"])
+        // Only WCH's own compiler knows their interrupt attribute.
+        .define("INT_SOFT", None)
+        // One section for each function that runs from RAM, so that the linker
+        // can drop the unused ones.
+        .define("__HIGH_CODE", "HIGH_CODE(__LINE__)")
+        .define("HIGH_CODE(line)", "HIGH_CODE_SECTION(line)")
+        .define("HIGH_CODE_SECTION(line)", "__attribute__((section(\".highcode.\" #line)))")
+        // The internal RC oscillator with 32768 Hz.
+        .define("CLK_OSC32K", "2")
+        .flag("-isystem")
+        .flag(vendor.join("inc"))
+        .include(curve)
+        .include(board);
+
+    for (name, value) in [
+        ("LED_COLS", badge_core::WIDTH),
+        ("LED_ROWS", badge_core::HEIGHT),
+        ("PACKET", badge_core::protocol::PACKET),
+        ("RADIO_MAX_PAYLOAD", badge_ble::MAX_SEALED),
+    ] {
+        build.define(name, value.to_string().as_str());
+    }
+    build
 }
 
 fn sources(folder: &Path) -> io::Result<Vec<PathBuf>> {
