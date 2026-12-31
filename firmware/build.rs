@@ -19,6 +19,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The processor has an instruction for it.
         .define("MUL64_IS_CONSTANT_TIME", None)
         .opt_level(2)
+        // Or its short loops become calls to memmove, which is in the slow flash.
+        .flag("-fno-tree-loop-distribute-patterns")
         .files(sources(&curve)?)
         .compile("p256-m");
     build

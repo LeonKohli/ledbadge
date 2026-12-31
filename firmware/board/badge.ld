@@ -35,31 +35,30 @@ SECTIONS
         /* The flash is far slower than the processor, so what runs for every
          * pixel is in the RAM too. The patterns match mangled names: a module
          * or function follows the length of its name. If one of them matches
-         * nothing, for example after a rename, its symbol equals the next one,
-         * and the first ASSERT below fails. */
-        hot_math = .; *(.text.*badge_core4math*);
-        hot_pattern = .; *(.text.*badge_core7pattern3run*);
-        hot_letter = .; *(.text.*badge_core6motion*11draw_letter*);
-        hot_pixels = .; *(.text.*badge_core6motion*11draw_pixels*);
-        hot_light = .; *(.text.*badge_core6canvas*9add_light*);
-        hot_splat = .; *(.text.*badge_core6canvas*5splat*);
-        hot_overlay = .; *(.text.*badge_core6canvas*18draw_name_in_front*);
-        hot_sample = .; *(.text.*badge_core6canvas12sample_light*);
-        hot_level = .; *(.text.*badge_core6canvas8level_of*);
-        hot_warp = .; *(.text.*badge_core6effect4warp*);
-        hot_react = .; *(.text.*badge_core6effect5react*);
-        hot_escape = .; *(.text.*badge_core6effect6escape*);
-        hot_heat = .; *(.text.*badge_core6effect7heat_at*);
-        hot_unpack = .; *(.text.*badge_core6canvas6unpack*);
+         * nothing, for example after a rename, its ASSERT fails. */
+        hot_math = .; *(.text.*badge_core4math*); ASSERT(. > hot_math, "nothing matches hot_math");
+        hot_pattern = .; *(.text.*badge_core7pattern3run*); ASSERT(. > hot_pattern, "nothing matches hot_pattern");
+        hot_letter = .; *(.text.*badge_core6motion*11draw_letter*); ASSERT(. > hot_letter, "nothing matches hot_letter");
+        hot_pixels = .; *(.text.*badge_core6motion*11draw_pixels*); ASSERT(. > hot_pixels, "nothing matches hot_pixels");
+        hot_light = .; *(.text.*badge_core6canvas*9add_light*); ASSERT(. > hot_light, "nothing matches hot_light");
+        hot_splat = .; *(.text.*badge_core6canvas*5splat*); ASSERT(. > hot_splat, "nothing matches hot_splat");
+        hot_overlay = .; *(.text.*badge_core6canvas*18draw_name_in_front*); ASSERT(. > hot_overlay, "nothing matches hot_overlay");
+        hot_sample = .; *(.text.*badge_core6canvas12sample_light*); ASSERT(. > hot_sample, "nothing matches hot_sample");
+        hot_level = .; *(.text.*badge_core6canvas8level_of*); ASSERT(. > hot_level, "nothing matches hot_level");
+        hot_warp = .; *(.text.*badge_core6effect4warp*); ASSERT(. > hot_warp, "nothing matches hot_warp");
+        hot_react = .; *(.text.*badge_core6effect5react*); ASSERT(. > hot_react, "nothing matches hot_react");
+        hot_escape = .; *(.text.*badge_core6effect6escape*); ASSERT(. > hot_escape, "nothing matches hot_escape");
+        hot_heat = .; *(.text.*badge_core6effect7heat_at*); ASSERT(. > hot_heat, "nothing matches hot_heat");
+        hot_unpack = .; *(.text.*badge_core6canvas6unpack*); ASSERT(. > hot_unpack, "nothing matches hot_unpack");
         /* The radio has only 150 us to answer a packet. */
-        hot_link = .; *(.text.*badge_ble4linkNt*);
-        hot_cipher = .; *(.text.*badge_ble6cipher*);
-        hot_curve = .; *(.text.u288_muladd);
-        hot_advertising = .; *(.text.*badge_ble11advertising*);
-        hot_airtime = .; *(.text.*badge_ble5radio*);
-        hot_received = .; *(.text.ble_received);
-        hot_sent = .; *(.text.ble_sent);
-        hot_end = .;
+        hot_link = .; *(.text.*badge_ble4linkNt*); ASSERT(. > hot_link, "nothing matches hot_link");
+        hot_cipher = .; *(.text.*badge_ble6cipher*); ASSERT(. > hot_cipher, "nothing matches hot_cipher");
+        hot_curve = .; *(.text.u288_muladd .text.m256_mul .text.u256_add .text.u256_sub .text.u256_cmov); ASSERT(. > hot_curve, "nothing matches hot_curve");
+        hot_advertising = .; *(.text.*badge_ble11advertising*); ASSERT(. > hot_advertising, "nothing matches hot_advertising");
+        hot_airtime = .; *(.text.*badge_ble5radio*); ASSERT(. > hot_airtime, "nothing matches hot_airtime");
+        hot_received = .; *(.text.ble_received); ASSERT(. > hot_received, "nothing matches hot_received");
+        hot_sent = .; *(.text.ble_sent); ASSERT(. > hot_sent, "nothing matches hot_sent");
+        hot_memset = .; *(.text.*compiler_builtins3mem6memset*); ASSERT(. > hot_memset, "nothing matches hot_memset");
         *(.text.memcpy .text.memset .text.*compiler_builtins3mem6memcpy*);
 		. = ALIGN(4); 
         PROVIDE(_highcode_vma_end = .);
@@ -145,14 +144,6 @@ SECTIONS
 		. = ALIGN(4);
 		PROVIDE(_eusrstack = . );
 	} >RAM
-
-	/* See the comment on the patterns in .highcode. */
-	ASSERT(hot_math < hot_pattern && hot_pattern < hot_letter && hot_letter < hot_pixels &&
-	       hot_pixels < hot_light && hot_light < hot_splat && hot_splat < hot_overlay &&
-	       hot_overlay < hot_sample && hot_sample < hot_level && hot_level < hot_warp && hot_warp < hot_react && hot_react < hot_escape && hot_escape < hot_heat && hot_heat < hot_unpack && hot_unpack < hot_link && hot_link < hot_cipher && hot_cipher < hot_curve && hot_curve < hot_advertising &&
-	       hot_advertising < hot_airtime && hot_airtime < hot_received && hot_received < hot_sent &&
-	       hot_sent < hot_end,
-	       "a function that belongs in the RAM was not found, see .highcode")
 
 	/* The main loop takes 5.4K of the stack, most of it for the Badge. A press that
 	 * comes as a request needs up to 2.8K more, and the interrupts 1.5K while a phone
