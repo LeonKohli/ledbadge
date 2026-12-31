@@ -22,8 +22,10 @@ const INTERRUPTED =
 /** The uploaded share of the firmware, 0 to 1, or how the upload ended. */
 let update: number | Error | "sent" | null = null;
 onConnection(() => {
-  if (update === "sent" && (connection.kind === "connected" || connection.kind === "lost")) update = null;
+  if (update === "sent" && connection.kind === "connected") update = null;
 });
+/** Shows `update` in the view that is open, which can be another one than at the start of the upload. */
+let refreshFirmware = (): void => {};
 
 /** `bundled` is the version of the firmware that comes with this app. */
 export function badgeView(bundled: string): HTMLElement {
@@ -41,10 +43,11 @@ export function badgeView(bundled: string): HTMLElement {
     if (bar && typeof update === "number") bar.value = update;
     // A button that is replaced between press and release gets no click, so
     // progress alone replaces nothing.
-    if (next !== shown) section.replaceChildren(...firmwareSection(bundled, refresh));
+    if (next !== shown) section.replaceChildren(...firmwareSection(bundled));
     shown = next;
   };
   refresh();
+  refreshFirmware = refresh;
   const stop = onConnection(() => (section.isConnected ? refresh() : stop()));
   return h(
     "section",
@@ -79,11 +82,22 @@ function buttonHelp(): HTMLElement {
   );
 }
 
-function firmwareSection(bundled: string, refresh: () => void): HTMLElement[] {
+function firmwareSection(bundled: string): HTMLElement[] {
   const title = h("h2", {}, "Connection");
   const actions = (action: HTMLElement): HTMLElement => h("div", { className: "actions" }, action);
   if (update === "sent") {
-    return [title, h("p", {}, `The badge installs version ${bundled} and restarts.`)];
+    return [
+      title,
+      h("p", {}, `The badge installs version ${bundled} and restarts.`),
+      h(
+        "p",
+        {},
+        "If it stays dark for more than a minute, ",
+        h("a", { href: "#install" }, "install the firmware by cable"),
+        ".",
+      ),
+      ...(connection.kind === "lost" ? [actions(button("Connect badge", "", () => openConnect()))] : []),
+    ];
   }
   if (connection.kind !== "connected") {
     return [
@@ -109,7 +123,7 @@ function firmwareSection(bundled: string, refresh: () => void): HTMLElement[] {
           {},
           `Battery at ${percent} %. The badge has version ${version}. The update takes about half a minute and keeps your content.`,
         ),
-        actions(button(`Update to ${bundled}`, "primary", () => void uploadFirmware(refresh))),
+        actions(button(`Update to ${bundled}`, "primary", () => void uploadFirmware())),
       ]
     : [h("p", {}, `Battery at ${percent} %. Version ${version} is up to date.`)];
   if (update instanceof Error && isNewer(bundled, version)) {
@@ -121,10 +135,10 @@ function firmwareSection(bundled: string, refresh: () => void): HTMLElement[] {
   return [title, ...content, actions(button("Disconnect", "quiet", disconnect))];
 }
 
-async function uploadFirmware(refresh: () => void): Promise<void> {
+async function uploadFirmware(): Promise<void> {
   const report = (next: typeof update): void => {
     update = next;
-    refresh();
+    refreshFirmware();
   };
   report(0);
   try {
@@ -133,6 +147,8 @@ async function uploadFirmware(refresh: () => void): Promise<void> {
     await install(new Uint8Array(await response.arrayBuffer()), report);
     report("sent");
   } catch (error) {
-    report(error instanceof Error ? error : new Error(String(error)));
+    // The badge restarts after the last piece, sometimes before its answer has arrived.
+    if (update === 1 && connection.kind !== "connected") report("sent");
+    else report(error instanceof Error ? error : new Error(String(error)));
   }
 }
