@@ -120,6 +120,7 @@ const DEEP_SLEEP: u32 = 1 << 2;
 const WAIT_FOR_EVENT: u32 = 1 << 3;
 
 impl Interrupt {
+    #[inline(always)]
     pub fn enable(self) {
         ENABLE[0].write(1 << self as u32);
     }

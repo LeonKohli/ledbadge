@@ -100,8 +100,12 @@ impl Radio for Hardware {
         let left = at.0.wrapping_sub(now()).cast_signed().max(MICROSECOND as i32);
         RF_POWER.set(RF_POWER_TIMERS);
         LL_INTERRUPTS.clear(LL_ALARM_DONE);
+        // The LED interrupt can take longer than what is left. An alarm that comes meanwhile
+        // would be cleared with the last one.
+        Interrupt::Timer0.disable();
         LL_ALARM.write(left.cast_unsigned());
         LL_STATUS.write(LL_ALARM_DONE);
+        Interrupt::Timer0.enable();
         LL_INTERRUPTS.set(LL_ALARM_DONE);
     }
 
