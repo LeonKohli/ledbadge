@@ -19,10 +19,10 @@
 //! the old one counts until the new one is complete.
 //!
 //! A new firmware is written to the staging area, checked there against its
-//! checksum and `FIRMWARE_MARK`, and then copied over the running one. The check
-//! finds errors of the transfer and files for another device, but it is no
-//! signature. If the power fails during the copy, only the chip's boot loader can
-//! install a firmware (`just rescue`).
+//! checksum and with `is_firmware`, and then copied over the running one. The
+//! checks find errors of the transfer, incomplete files and files for another
+//! device, but they are no signature. If the power fails during the copy, only
+//! the chip's boot loader can install a firmware (`just rescue`).
 
 use crate::platform::Platform;
 
@@ -36,9 +36,16 @@ pub const STAGING: u32 = 0x20000;
 
 const HEADER: u32 = 8;
 const MAGIC: u32 = 0x3043_3430;
-/// Follows the first instruction of the firmware, see
-/// `firmware/wch/startup_CH583.S`.
 const FIRMWARE_MARK: [u8; 4] = *b"LEDB";
+/// The first instruction of a firmware, `FIRMWARE_MARK` and the length of the
+/// image, see `firmware/wch/startup_CH583.S`.
+pub const FIRMWARE_HEAD: usize = 12;
+
+/// Whether an image of `len` bytes that starts with `head` is a whole firmware for
+/// this badge. Up to version 1.4.0, images did not contain their length.
+pub fn is_firmware(head: &[u8; FIRMWARE_HEAD], len: u32) -> bool {
+    head[4..8] == FIRMWARE_MARK && head[8..] == len.to_le_bytes()
+}
 
 /// Something that is stored on the badge. The numbers are part of the protocol,
 /// which cannot reach the last two this way.
@@ -167,7 +174,7 @@ impl Upload {
     /// Checks what the flash contains and makes the object valid.
     pub fn commit(mut self, platform: &mut dyn Platform, crc: u32) -> bool {
         let start = self.start;
-        if self.written != self.total || (self.object == Object::Firmware && !self.has_mark(platform)) {
+        if self.written != self.total || (self.object == Object::Firmware && !self.is_firmware(platform)) {
             return false;
         }
         self.erase_to(platform, start + self.object.header());
@@ -193,11 +200,10 @@ impl Upload {
         true
     }
 
-    fn has_mark(&self, platform: &dyn Platform) -> bool {
-        const MARK_OFFSET: u32 = 4;
-        let mut mark = [0; FIRMWARE_MARK.len()];
-        platform.flash_read(STAGING + MARK_OFFSET, &mut mark);
-        self.total >= MARK_OFFSET + mark.len() as u32 && mark == FIRMWARE_MARK
+    fn is_firmware(&self, platform: &dyn Platform) -> bool {
+        let mut head = [0; FIRMWARE_HEAD];
+        platform.flash_read(self.start, &mut head);
+        is_firmware(&head, self.total)
     }
 
     pub fn object(&self) -> Object {

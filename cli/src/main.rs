@@ -1,7 +1,7 @@
 //! `badge`: the badge from the command line, over USB.
 
 use badge_core::protocol::{CHUNK, Command, FORMULA_TOO_LONG, Stream, VERSION};
-use badge_core::storage::{Object, crc32};
+use badge_core::storage::{FIRMWARE_HEAD, Object, crc32, is_firmware};
 use badge_core::{FRAME_BYTES, HEIGHT, INPUTS, WIDTH};
 use serialport::{SerialPort, SerialPortType};
 use std::io::{ErrorKind, Read, Write};
@@ -191,6 +191,14 @@ fn main() -> Result<ExitCode> {
         ["status"] => println!("{}", Badge::open()?.status()?),
         ["update", file] => {
             let image = fs::read(file)?;
+            let is_whole = image
+                .first_chunk::<FIRMWARE_HEAD>()
+                .is_some_and(|head| is_firmware(head, image.len() as u32));
+            if !is_whole {
+                return Err(
+                    "not a whole firmware of this badge, or one before 1.5.0: use wchisp for those".into()
+                );
+            }
             Badge::open()?.update(&image)?;
             println!("{}", wait_for_restart()?.status()?);
         }

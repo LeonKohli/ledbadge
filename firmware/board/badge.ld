@@ -115,6 +115,9 @@ SECTIONS
 		PROVIDE( _edata = .);
 	} >RAM AT>FLASH
 
+	/* .data is the last section with content. */
+	_image_size = LOADADDR(.data) + SIZEOF(.data);
+
 	.bss :
 	{
 		. = ALIGN(4);
