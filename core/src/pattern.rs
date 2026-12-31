@@ -15,20 +15,22 @@
 //! presses: `a` counts those of the top button, `b` those of the side button, and
 //! `p` is the seconds since the last one, or 32 767 before the first.
 //!
-//! The parser turns a formula into operators for a stack machine, which `run.rs`
-//! runs on a whole column at once.
+//! The parser turns a formula into instructions, which `run.rs` runs on a whole column
+//! at once. It keeps apart what is the same in the whole picture or column, so that this
+//! is only calculated once.
 
 mod run;
 
 use crate::apps::Press;
+use crate::canvas::HEIGHT;
 use crate::time::Time;
-use run::{Values, whole};
+use run::{COLUMNS, CONSTANTS, FRAME, I, NUMBERS, X, Y, whole};
 
 /// The longest formula, including its title.
 pub const MAX_SOURCE_BYTES: usize = 160;
 /// How many values `in(n)` can read. As many fit in a packet.
 pub const INPUTS: usize = 15;
-const MAX_OPS: usize = 128;
+const MAX_OPS: usize = 64;
 const MAX_CONSTANTS: usize = 24;
 const MAX_STACK: usize = 12;
 /// Keeps the recursion of the parser within the small stack.
@@ -44,10 +46,6 @@ pub enum Error {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
-    /// Holds an index into `Pattern::constants`.
-    Const(u8),
-    /// Holds an index into `VARIABLES`.
-    Var(u8),
     Neg,
     Not,
     Invert,
@@ -69,15 +67,14 @@ enum Op {
     Ne,
     LogicalAnd,
     LogicalOr,
-    /// `a ? b : c`.
+    /// Says where the condition of the next `Select` is.
+    Condition,
+    /// `condition ? a : b`.
     Select,
-    /// Jumps to an operator if the condition is false in the whole column. What it
+    /// Jumps to the instruction `b` if `to` is false in the whole column. What it
     /// skips would not change the result.
-    JumpIfFalse(u8),
-    JumpIfTrue(u8),
-    /// Stands between `b` and `c` of a `Select`, and jumps over `c` if the whole
-    /// column takes `b`.
-    JumpOverElse(u8),
+    JumpIfFalse,
+    JumpIfTrue,
     Sin,
     Cos,
     Abs,
@@ -95,32 +92,13 @@ enum Op {
     Input,
 }
 
-impl Op {
-    /// How many values the operator takes from the stack. A jump leaves the
-    /// stack as it is, which counts as taking one and returning one.
-    // The parser and `run`, which is an `Overlay`, both need it.
-    #[inline(always)]
-    fn arguments(self) -> usize {
-        match self {
-            Op::Const(_) | Op::Var(_) => 0,
-            Op::Neg
-            | Op::Not
-            | Op::Invert
-            | Op::Sin
-            | Op::Cos
-            | Op::Abs
-            | Op::Floor
-            | Op::Sqrt
-            | Op::Random
-            | Op::Number
-            | Op::Input
-            | Op::JumpIfFalse(_)
-            | Op::JumpIfTrue(_)
-            | Op::JumpOverElse(_) => 1,
-            Op::Select => 3,
-            _ => 2,
-        }
-    }
+/// Calculates `to` from `a` and `b`, which are places in `run.rs`.
+#[derive(Clone, Copy)]
+struct Instruction {
+    op: Op,
+    to: u8,
+    a: u8,
+    b: u8,
 }
 
 const SIGNS: [(&str, Op); 3] = [("-", Op::Neg), ("!", Op::Not), ("~", Op::Invert)];
@@ -172,14 +150,21 @@ const FUNCTIONS: [(&str, usize, Op); 15] = [
     ("in", 1, Op::Input),
 ];
 
+/// The place of `Pattern::result` in an empty pattern. `y` has another one.
+const EMPTY: u8 = 2;
 const VARIABLES: [&str; 10] = ["t", "x", "y", "i", "h", "m", "s", "a", "b", "p"];
 /// The words that make a pattern an app, because without the buttons or an input it
 /// would only stand still.
 const APP_WORDS: [&str; 4] = ["a", "b", "p", "in"];
 
 pub struct Pattern {
-    ops: [Op; MAX_OPS],
+    /// What to calculate for each column, and at the end what to calculate before, once
+    /// for the picture.
+    ops: [Instruction; MAX_OPS],
     len: usize,
+    frame_len: usize,
+    /// The place of the result. An empty pattern has none, and 0 stands there.
+    result: u8,
     constants: [i32; MAX_CONSTANTS],
     constants_len: usize,
     is_app: bool,
@@ -217,8 +202,10 @@ impl Pattern {
     /// An empty pattern, which draws nothing.
     pub const fn new() -> Self {
         Self {
-            ops: [Op::Const(0); MAX_OPS],
+            ops: [Instruction { op: Op::Neg, to: 0, a: 0, b: 0 }; MAX_OPS],
             len: 0,
+            frame_len: 0,
+            result: EMPTY,
             constants: [0; MAX_CONSTANTS],
             constants_len: 0,
             is_app: false,
@@ -231,24 +218,41 @@ impl Pattern {
     /// formula is wrong. It works in place because the stack is too small for
     /// copies.
     pub fn parse(&mut self, source: &str) -> Result<(), Error> {
-        (self.len, self.constants_len) = (0, 0);
+        (self.len, self.frame_len, self.constants_len) = (0, 0, 0);
         (self.is_app, self.presses, self.pressed_at) = (is_app(source), [0; 2], None);
-        let mut parser = Parser { source, at: title(source).1, depth: 0, nesting: 0, out: self };
+        let at = title(source).1;
+        let mut parser = Parser {
+            source,
+            at,
+            stack: [0; MAX_STACK],
+            depth: 0,
+            frame_numbers: FRAME,
+            nesting: 0,
+            out: self,
+        };
         let result = parser.formula();
-        if result.is_err() {
-            self.len = 0;
-        }
+        self.result = if result.is_ok() { parser.stack[0] } else { EMPTY };
+        // It grew downwards.
+        self.ops[MAX_OPS - self.frame_len..].reverse();
         result
     }
 
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.result == EMPTY
     }
 
-    /// The values of `VARIABLES`. `x` and `i` are still missing, because they are
-    /// different in each column. It is not in `run.rs`, where it would take up RAM.
+    fn column_ops(&self) -> &[Instruction] {
+        &self.ops[..self.len]
+    }
+
+    fn frame_ops(&self) -> &[Instruction] {
+        &self.ops[MAX_OPS - self.frame_len..]
+    }
+
+    /// The values of `VARIABLES`. `x`, `y` and `i` are missing, because they are
+    /// different for each pixel. It is not in `run.rs`, where it would take up RAM.
     #[inline(never)]
-    fn variables(&self, millis: u32, clock: Option<u64>) -> [Values; VARIABLES.len()] {
+    fn variables(&self, millis: u32, clock: Option<u64>) -> [i32; VARIABLES.len()] {
         // Numbers end at 32 767. `t` starts over long before, so that `t*36` fits too.
         const T_MILLIS: u64 = 900_000;
         const MAX_MILLIS: u32 = 32_767_000;
@@ -257,7 +261,7 @@ impl Pattern {
         let t = clock.unwrap_or(millis.into()) % T_MILLIS;
         let clock = clock.map_or(0, |clock| Time(clock).seconds_of_day()) as usize;
         let [top, side] = self.presses.map(|count| whole(count.into()));
-        let numbers = [
+        [
             seconds(t as u32),
             0,
             0,
@@ -268,13 +272,7 @@ impl Pattern {
             top,
             side,
             seconds(since_press),
-        ];
-        let mut values = [Values::uniform(0); VARIABLES.len()];
-        for (value, number) in values.iter_mut().zip(numbers) {
-            value.set(number);
-        }
-        values[2] = Values::rows(whole);
-        values
+        ]
     }
 
     pub fn is_app(&self) -> bool {
@@ -288,7 +286,7 @@ impl Pattern {
     }
 
     pub fn uses_name(&self) -> bool {
-        self.ops[..self.len].contains(&Op::Name)
+        self.column_ops().iter().chain(self.frame_ops()).any(|instruction| instruction.op == Op::Name)
     }
 }
 
@@ -299,8 +297,11 @@ fn seconds(millis: u32) -> i32 {
 struct Parser<'a> {
     source: &'a str,
     at: usize,
-    /// How many values the operators so far leave on the stack.
+    /// The places of the values that no operator has taken yet.
+    stack: [u8; MAX_STACK],
     depth: usize,
+    /// The next free place from `FRAME`.
+    frame_numbers: usize,
     nesting: usize,
     out: &'a mut Pattern,
 }
@@ -327,38 +328,84 @@ impl Parser<'_> {
         if self.take(token) { Ok(()) } else { Err(Error::Unexpected(self.at)) }
     }
 
-    fn emit(&mut self, op: Op) -> Result<(), Error> {
-        self.depth = self.depth + 1 - op.arguments();
-        if self.out.len == MAX_OPS || self.depth > MAX_STACK {
-            return Err(Error::TooLong);
-        }
-        self.out.ops[self.out.len] = op;
-        self.out.len += 1;
+    fn push(&mut self, place: usize) -> Result<(), Error> {
+        *self.stack.get_mut(self.depth).ok_or(Error::TooLong)? = place as u8;
+        self.depth += 1;
         Ok(())
     }
 
-    /// Emits a jump and returns its index for `patch_jump`.
-    fn emit_jump(&mut self, op: fn(u8) -> Op) -> Result<usize, Error> {
-        self.emit(op(0))?;
+    fn emit(&mut self, instruction: Instruction, is_frame: bool) -> Result<(), Error> {
+        let used = self.out.len + self.out.frame_len;
+        if used == MAX_OPS {
+            return Err(Error::TooLong);
+        }
+        if is_frame {
+            self.out.frame_len += 1;
+            self.out.ops[MAX_OPS - self.out.frame_len] = instruction;
+        } else {
+            self.out.ops[self.out.len] = instruction;
+            self.out.len += 1;
+        }
+        Ok(())
+    }
+
+    /// Replaces the arguments on the stack by the result. `jumps` is where the jumps
+    /// over the arguments begin, if there are any.
+    #[inline(never)]
+    fn operator(&mut self, op: Op, arguments: usize, jumps: Option<usize>) -> Result<(), Error> {
+        self.depth -= arguments;
+        let used = self.stack;
+        let used = &used[self.depth..][..arguments];
+        let is_frame = |&place: &u8| usize::from(place) < NUMBERS && usize::from(place) != X;
+        let frame_place = used
+            .iter()
+            .map(|&place| usize::from(place))
+            .find(|place| (FRAME..NUMBERS).contains(place))
+            .unwrap_or(self.frame_numbers);
+        let is_frame = op != Op::Number && used.iter().all(is_frame) && frame_place < NUMBERS;
+        let to = if is_frame {
+            self.frame_numbers = self.frame_numbers.max(frame_place + 1);
+            // Nothing is left to jump over.
+            self.out.len = jumps.unwrap_or(self.out.len);
+            frame_place
+        } else if op == Op::Number || used.iter().any(|&place| usize::from(place) >= COLUMNS) {
+            COLUMNS + self.depth * HEIGHT
+        } else {
+            NUMBERS + self.depth
+        };
+        let (a, b) = match *used {
+            [a] => (a, a),
+            [condition, a, b] => {
+                self.emit(Instruction { op: Op::Condition, to: 0, a: condition, b: 0 }, is_frame)?;
+                (a, b)
+            }
+            [a, b, ..] => (a, b),
+            [] => return Ok(()),
+        };
+        self.emit(Instruction { op, to: to as u8, a, b }, is_frame)?;
+        self.push(to)
+    }
+
+    /// Emits a jump that depends on a value `below` the top of the stack, and returns its
+    /// index for `patch_jump`.
+    fn emit_jump(&mut self, op: Op, below: usize) -> Result<usize, Error> {
+        let to = self.stack[self.depth - 1 - below];
+        self.emit(Instruction { op, to, a: 0, b: 0 }, false)?;
         Ok(self.out.len - 1)
     }
 
-    /// Lets the jump at `index` go to the operator that is emitted next.
+    /// Lets the jump at `index` go to the instruction that is emitted next.
     fn patch_jump(&mut self, index: usize) {
-        if let Op::JumpIfFalse(target) | Op::JumpIfTrue(target) | Op::JumpOverElse(target) =
-            &mut self.out.ops[index]
-        {
-            *target = self.out.len as u8;
-        }
+        self.out.ops[index].b = self.out.len as u8;
     }
 
     /// Returns the index of a constant, and stores it if it is new.
-    fn constant(&mut self, value: i32) -> Result<u8, Error> {
+    fn constant(&mut self, value: i32) -> Result<usize, Error> {
         let used = self.out.constants_len;
         let index = self.out.constants[..used].iter().position(|&known| known == value).unwrap_or(used);
         *self.out.constants.get_mut(index).ok_or(Error::TooLong)? = value;
         self.out.constants_len = used.max(index + 1);
-        Ok(index as u8)
+        Ok(index)
     }
 
     fn formula(&mut self) -> Result<(), Error> {
@@ -368,7 +415,7 @@ impl Parser<'_> {
     }
 
     /// Parses up to an operator with a precedence below `lowest` (precedence
-    /// climbing). `operator` and `operand` are not inlined here, or their
+    /// climbing). The functions that it calls are not inlined, or their
     /// variables would take up stack at every level of the recursion.
     fn expression(&mut self, lowest: u8) -> Result<(), Error> {
         self.nesting += 1;
@@ -377,7 +424,7 @@ impl Parser<'_> {
         }
         if let Some(&(_, sign)) = SIGNS.iter().find(|(token, _)| self.take(token)) {
             self.expression(SIGN)?;
-            self.emit(sign)?;
+            self.operator(sign, 1, None)?;
         } else if let Some((arguments, function)) = self.operand()? {
             for argument in 0..arguments {
                 self.expect(if argument == 0 { "(" } else { "," })?;
@@ -385,37 +432,37 @@ impl Parser<'_> {
             }
             self.expect(")")?;
             if let Some(op) = function {
-                self.emit(op)?;
+                self.operator(op, arguments, None)?;
             }
         }
-        while let Some((precedence, op)) = self.operator(lowest) {
+        while let Some((precedence, op)) = self.binary(lowest) {
             let jump = match op {
-                Op::LogicalAnd => Some(self.emit_jump(Op::JumpIfFalse)?),
-                Op::LogicalOr => Some(self.emit_jump(Op::JumpIfTrue)?),
+                Op::LogicalAnd => Some(self.emit_jump(Op::JumpIfFalse, 0)?),
+                Op::LogicalOr => Some(self.emit_jump(Op::JumpIfTrue, 0)?),
                 _ => None,
             };
             self.expression(precedence + 1)?;
             if let Some(jump) = jump {
                 self.patch_jump(jump);
             }
-            self.emit(op)?;
+            self.operator(op, 2, jump)?;
         }
         if lowest == CONDITIONAL && self.take("?") {
-            let to_else = self.emit_jump(Op::JumpIfFalse)?;
+            let to_else = self.emit_jump(Op::JumpIfFalse, 0)?;
             self.expression(CONDITIONAL)?;
             self.expect(":")?;
-            let to_end = self.emit_jump(Op::JumpOverElse)?;
+            let to_end = self.emit_jump(Op::JumpIfTrue, 1)?;
             self.patch_jump(to_else);
             self.expression(CONDITIONAL)?;
             self.patch_jump(to_end);
-            self.emit(Op::Select)?;
+            self.operator(Op::Select, 3, Some(to_else))?;
         }
         self.nesting -= 1;
         Ok(())
     }
 
     #[inline(never)]
-    fn operator(&mut self, lowest: u8) -> Option<(u8, Op)> {
+    fn binary(&mut self, lowest: u8) -> Option<(u8, Op)> {
         self.skip_space();
         let rest = self.rest();
         let &(token, precedence, op) = BINARY.iter().find(|(token, ..)| rest.starts_with(token))?;
@@ -441,9 +488,13 @@ impl Parser<'_> {
         self.at += end;
         if let Some(value) = number(token) {
             let index = self.constant(value)?;
-            self.emit(Op::Const(index))?;
+            self.push(CONSTANTS + index)?;
         } else if let Some(index) = VARIABLES.iter().position(|&name| name == token) {
-            self.emit(Op::Var(index as u8))?;
+            self.push(match VARIABLES[index] {
+                "y" => Y,
+                "i" => I,
+                _ => index,
+            })?;
         } else if let Some(&(_, arguments, op)) = FUNCTIONS.iter().find(|(name, ..)| *name == token) {
             return Ok(Some((arguments, Some(op))));
         } else {
@@ -470,21 +521,20 @@ fn number(token: &str) -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::run::Sources;
+    use super::run::{Machine, Sources, no_values};
     use super::*;
-    use crate::canvas::{FULL, HEIGHT, WIDTH};
+    use crate::canvas::{FULL, WIDTH};
     use crate::math::ONE;
 
     fn value(source: &str) -> f64 {
-        let vars = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(|v| Values::uniform(v << 16));
+        let vars = [2, 0, 0, 0, 6, 7, 8, 9, 10, 11].map(|v| v << 16);
         let mut last = [[0; HEIGHT]; WIDTH];
         last[3][4] = FULL;
         last[4][4] = FULL;
         let sources = Sources { last: &last, name: &last, inputs: &core::array::from_fn(|n| whole(n * 10)) };
-        let mut stack = [Values::uniform(0); MAX_STACK + 1];
         let mut pattern = Pattern::new();
         pattern.parse(source).unwrap();
-        f64::from(pattern.run(&vars, &sources, &mut stack)[0]) / f64::from(ONE)
+        f64::from(Machine::new(&pattern, vars, sources, &no_values()).column(3)[4].get()) / f64::from(ONE)
     }
 
     #[test]
@@ -502,7 +552,7 @@ mod tests {
             ("5&3|8", 9.0),
             ("1<<3", 8.0),
             ("!x", 0.0),
-            ("min(x,y)+max(t,i)", 8.0),
+            ("min(x,y)+max(t,i)", 182.0),
             ("floor(-1.5)", -2.0),
             ("hypot(x,y)", 5.0),
             ("1/0", 0.0),
@@ -533,7 +583,7 @@ mod tests {
     fn refuses_what_would_not_fit() {
         let deep = "(".repeat(40) + "1" + &")".repeat(40);
         let chain = "0?1:".repeat(20) + "1";
-        let long = "1+".repeat(70) + "1";
+        let long = "-1+".repeat(50) + "1";
         for source in [deep, chain, long] {
             assert_eq!(Pattern::new().parse(&source), Err(Error::TooLong));
         }

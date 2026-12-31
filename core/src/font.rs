@@ -26,19 +26,17 @@ pub fn width(text: &str) -> i32 {
     text.chars().map(|c| columns(c).len() as i32 + 1).sum::<i32>() - 1
 }
 
-/// The pixels in column `x` of the panel if `number` stands in its middle, with
-/// bit 0 at the top.
+/// The columns of the panel if `number` stands in its middle.
 #[inline(never)]
-pub fn number_column(number: i32, x: i32) -> u32 {
+pub fn number_columns(number: i32) -> [u8; WIDTH] {
     let text = Text::new(format_args!("{number}"));
-    let mut left = (WIDTH as i32 - width(text.as_str())) / 2;
+    let mut panel = [0; WIDTH];
+    let mut left = (WIDTH - width(text.as_str()) as usize) / 2;
     for glyph in text.as_str().chars().map(columns) {
-        if let Some(&pixels) = usize::try_from(x - left).ok().and_then(|x| glyph.get(x)) {
-            return u32::from(pixels) << 2;
-        }
-        left += glyph.len() as i32 + 1;
+        panel[left..][..glyph.len()].copy_from_slice(glyph);
+        left += glyph.len() + 1;
     }
-    0
+    panel
 }
 
 /// From the space to the tilde.

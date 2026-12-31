@@ -47,6 +47,8 @@ SECTIONS
         /* The radio has only 150 us to answer a packet. */
         hot_link = .; *(.text.*badge_ble4linkNt*); ASSERT(. > hot_link, "nothing matches hot_link");
         hot_cipher = .; *(.text.*badge_ble6cipher*); ASSERT(. > hot_cipher, "nothing matches hot_cipher");
+        /* Pieces that the compiler cuts out of several functions, the ones above included. */
+        hot_outlined = .; *(.text.OUTLINED_FUNCTION_*); ASSERT(. > hot_outlined, "nothing matches hot_outlined");
         hot_curve = .; *(.text.u288_muladd .text.m256_mul .text.u256_add .text.u256_sub .text.u256_cmov); ASSERT(. > hot_curve, "nothing matches hot_curve");
         hot_advertising = .; *(.text.*badge_ble11advertising*); ASSERT(. > hot_advertising, "nothing matches hot_advertising");
         hot_airtime = .; *(.text.*badge_ble5radio*); ASSERT(. > hot_airtime, "nothing matches hot_airtime");
