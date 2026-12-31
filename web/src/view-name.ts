@@ -28,6 +28,8 @@ const TYPING_PAUSE_MILLIS = 250;
 let currentIndex = 0;
 /** Whether the user is drawing the picture of the current page. */
 let isDrawing = false;
+/** Shows the current page as it is now in everything around it: tiles, thumbnails and notes. */
+let refreshLook = (): void => {};
 
 /** The pages in the order for the preview, which starts with the one that is being edited. */
 export function pagesFromCurrent(): Page[] {
@@ -58,7 +60,10 @@ function option(label: string, isChosen: boolean, changes: Partial<Page>, previe
     label,
     isChosen,
     prepare: (badge) => showPage(badge, { ...pageForTiles(), ...changes, ...preview }, null),
-    choose: () => changePage(currentIndex, changes),
+    choose: () => {
+      changePage(currentIndex, changes);
+      refreshLook();
+    },
   };
 }
 
@@ -87,7 +92,6 @@ function animationOptions(page: Page): Option[] {
 /** `panel` is the large display, on which the user can draw. */
 export function nameView(panel: Leds): HTMLElement {
   const view = h("section", { className: "view" });
-  let refreshTiles = (): void => {};
 
   const look = (): HTMLElement[] => {
     const page = currentPage();
@@ -100,10 +104,13 @@ export function nameView(panel: Leds): HTMLElement {
         : "";
     };
     showNote();
-    refreshTiles = () => {
+    refreshLook = () => {
       fonts?.refresh(fontOptions(currentPage()));
       animations.refresh(animationOptions(currentPage()));
       showNote();
+      view.querySelector(".pages")?.replaceWith(pageList());
+      const problem = view.querySelector(".problem");
+      if (problem) problem.textContent = lengthProblem();
     };
     return [
       ...(fonts ? [h("section", {}, h("h2", {}, "Font"), fonts.element)] : []),
@@ -126,10 +133,7 @@ export function nameView(panel: Leds): HTMLElement {
       changePage(currentIndex, { text: input.value });
       problem.textContent = lengthProblem();
       clearTimeout(typing);
-      typing = setTimeout(() => {
-        refreshTiles();
-        view.querySelector(".pages")?.replaceWith(pageList());
-      }, TYPING_PAUSE_MILLIS);
+      typing = setTimeout(refreshLook, TYPING_PAUSE_MILLIS);
     });
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") input.blur();
