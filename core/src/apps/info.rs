@@ -1,6 +1,5 @@
 use super::{App, Context, Press, Screen, Text};
 use crate::canvas::{FULL, WIDTH};
-use crate::font;
 
 pub struct Info {
     page: u8,
@@ -24,14 +23,7 @@ impl App for Info {
             )),
             _ => Text::new(format_args!("v{}", context.platform.version())),
         };
-        let width = font::width(text.as_str());
-        let slack = (width - WIDTH as i32).max(0);
-        let x = if slack > 0 {
-            -((context.now / 60) as i32 % (slack + 30) - 15).clamp(0, slack)
-        } else {
-            (WIDTH as i32 - width) / 2
-        };
-        context.canvas.text(text.as_str(), x, 1, FULL);
+        context.canvas.text_centered(text.as_str(), 1, FULL);
         if self.page == 0 {
             let filled = i32::from(battery.percent()) * WIDTH as i32 / 100;
             context.canvas.fill(0, 10, filled, 1, 160);

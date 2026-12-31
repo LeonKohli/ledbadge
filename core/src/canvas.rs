@@ -139,11 +139,6 @@ impl Canvas {
         self.text(text, x, y, level);
     }
 
-    /// Replaces the picture by a packed one, see `packed_byte`.
-    pub fn unpack(&mut self, frame: &[u8; FRAME_BYTES]) {
-        unpack(frame, self.columns.as_flattened_mut());
-    }
-
     /// A byte of the packed picture, which has 16 levels. Each byte holds two
     /// pixels, column by column, the first in the lower nibble.
     pub fn packed_byte(&self, index: usize) -> u8 {

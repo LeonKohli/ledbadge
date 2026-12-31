@@ -1,5 +1,5 @@
 use crate::apps::{Context, Entry, Press, Screen, Text, draw_steps};
-use crate::canvas::{Canvas, FRAME_BYTES, FULL, Levels, WIDTH};
+use crate::canvas::{Canvas, FRAME_BYTES, FULL, Levels, WIDTH, unpack};
 use crate::message::Message;
 use crate::pattern::{Error, INPUTS, MAX_SOURCE_BYTES, Pattern};
 use crate::platform::{Beacon, Button, Link, Platform, RadioMode};
@@ -299,7 +299,7 @@ impl Badge {
                 self.sent_frame.get_mut(start..start + part.len())?.copy_from_slice(part);
                 if start + part.len() == FRAME_BYTES {
                     self.sent_frame_at = Some(self.now);
-                    self.canvas.unpack(&self.sent_frame);
+                    unpack(&self.sent_frame, self.canvas.columns.as_flattened_mut());
                 }
             }
         }

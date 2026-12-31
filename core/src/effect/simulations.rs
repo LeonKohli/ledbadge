@@ -71,11 +71,7 @@ impl Effect {
             if random.is_multiple_of(64) {
                 let (x, y) = ((random >> 8) as usize % WIDTH, (random >> 20) as usize % HEIGHT);
                 for (dx, dy, depth) in [(0, 0, 2600), (1, 0, 1700), (0, 1, 1700), (1, 1, 1000)] {
-                    if let Some(height) =
-                        heights.get_mut((x + dx).min(WIDTH - 1) * HEIGHT + (y + dy).min(HEIGHT - 1))
-                    {
-                        *height -= depth;
-                    }
+                    heights[(x + dx).min(WIDTH - 1) * HEIGHT + (y + dy).min(HEIGHT - 1)] -= depth;
                 }
             }
             spread_waves(heights, before);

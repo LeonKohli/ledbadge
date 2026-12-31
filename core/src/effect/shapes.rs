@@ -71,7 +71,7 @@ pub(super) fn tesseract(canvas: &mut Canvas, now: u32) {
             // Edges that are far away are almost dark, or all of them would become
             // one bright spot.
             let near = (from.2 + to.2 - const { fixed(0.2) }).max(ONE / 40);
-            let light = (3 * mul(mul(near, near), ONE)).min(BRIGHT as i32) as u32;
+            let light = (3 * mul(near, near)).min(BRIGHT as i32) as u32;
             for step in 0..steps {
                 canvas.splat(from.0 + dx * step, from.1 + dy * step, light);
             }

@@ -57,7 +57,7 @@ pub(super) fn spin(canvas: &mut Canvas, now: u32) {
                 if cover > 0 {
                     *level = level_of(
                         scale_light(scale_light(BRIGHT, shade), cover)
-                            + scale_light(light_of(*level), 256 - cover.min(256)),
+                            + scale_light(light_of(*level), 256 - cover),
                     );
                 }
             }
