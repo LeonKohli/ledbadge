@@ -84,6 +84,11 @@ impl Film {
 
     #[inline(never)]
     pub fn draw(&mut self, platform: &dyn Platform, canvas: &mut Canvas, now: u32) {
+        // While another film replaces it, there is none.
+        if self.source.len(platform) == 0 {
+            *self = Self::new(self.source);
+            return;
+        }
         let millis = u32::from(self.picture_millis);
         let mut elapsed = self.since.map_or(millis, |since| now.wrapping_sub(since));
         if elapsed >= millis {

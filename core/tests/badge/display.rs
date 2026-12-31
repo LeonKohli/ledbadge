@@ -56,6 +56,23 @@ fn a_film_runs_alone_and_behind_the_name() {
 }
 
 #[test]
+fn a_film_goes_dark_while_another_one_replaces_it() {
+    let mut rig = Rig::new();
+    let settings = Settings { picture_millis: 100, max: 1, blends: false };
+    let film = |lit: usize| {
+        let picture = [vec![255; lit * HEIGHT], vec![0; (WIDTH - lit) * HEIGHT]].concat();
+        encode_to_fit(&picture, &settings, 1000)
+    };
+    rig.store(Object::Film, &film(1));
+    assert_eq!(rig.lit(0), HEIGHT);
+    assert_eq!(rig.begin(Link::Usb, Object::Film, 100), Status::Ok);
+    assert_eq!(rig.write(Link::Usb, 0, &[100, 1, 1, 0]), Status::Ok);
+    assert_eq!([100, 200, 300].map(|now| rig.lit(now)), [0; 3]);
+    rig.store(Object::Film, &film(2));
+    assert_eq!(rig.lit(400), 2 * HEIGHT);
+}
+
+#[test]
 fn all_scenes_take_turns_behind_the_name() {
     const ALL_IN_TURN: u8 = 100;
     const TURN_MILLIS: u32 = 15_020;
