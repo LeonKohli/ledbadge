@@ -94,12 +94,21 @@ impl Film {
         if elapsed >= millis {
             // After a pause, go on from here instead of catching up.
             elapsed = if elapsed > millis + 200 { 0 } else { elapsed - millis };
+            let is_first = self.since.is_none();
             self.since = Some(now.wrapping_sub(elapsed));
-            if self.pictures_left == 0 {
+            let ended = canvas.last;
+            let starts = self.pictures_left == 0;
+            if starts {
                 self.start(platform, canvas);
             }
             self.pictures_left = self.pictures_left.saturating_sub(1);
             self.next_picture(platform, canvas);
+            if starts && !is_first {
+                // The first picture is encoded as if a dark one came before it.
+                for (both, ended) in canvas.last.as_flattened_mut().iter_mut().zip(ended.as_flattened()) {
+                    *both = *both & 15 | ended << 4;
+                }
+            }
         }
         let part = if self.blends { elapsed * 256 / u32::from(self.picture_millis.max(1)) } else { 256 };
         self.show(canvas, part.min(256));
