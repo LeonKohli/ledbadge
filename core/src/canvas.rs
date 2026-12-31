@@ -8,6 +8,7 @@
 //! RAM. It finds them by name, so they must not be inlined.
 
 use crate::font;
+use crate::math::small_root;
 
 pub const WIDTH: usize = 44;
 pub const HEIGHT: usize = 11;
@@ -156,8 +157,9 @@ impl Canvas {
 #[inline(never)]
 pub fn unpack(packed: &[u8], levels: &mut [u8]) {
     for (pair, byte) in levels.chunks_mut(2).zip(packed) {
-        for (level, shift) in pair.iter_mut().zip([0, 4]) {
-            *level = (byte >> shift & 15) * 17;
+        pair[0] = byte % 16 * 17;
+        if let Some(second) = pair.get_mut(1) {
+            *second = byte / 16 * 17;
         }
     }
 }
@@ -172,13 +174,20 @@ pub const fn scale_light(light: u32, part: u32) -> u32 {
 /// and a dark pixel, which would otherwise make letters look bold.
 #[inline(never)]
 pub fn sample_light(picture: &[[u8; HEIGHT]], x: i32, y: i32) -> u32 {
-    let at = |x: i32, y: i32| {
-        light_of(picture.get(x as usize).and_then(|column| column.get(y as usize)).copied().unwrap_or(0))
-    };
     let (right, below) = ((x >> 8 & 0xff) as u32, (y >> 8 & 0xff) as u32);
-    let (x, y) = (x >> 16, y >> 16);
-    let mix = |y| scale_light(at(x, y), 256 - right) + scale_light(at(x + 1, y), right);
-    let light = scale_light(mix(y), 256 - below) + scale_light(mix(y + 1), below);
+    let (x, y) = ((x >> 16) as usize, (y >> 16) as usize);
+    // The light of a pixel and of the one below it.
+    let pair = |x: usize| {
+        let Some(column) = picture.get(x) else { return (0, 0) };
+        let at = |y: usize| light_of(column.get(y).copied().unwrap_or(0));
+        (at(y), at(y.wrapping_add(1)))
+    };
+    let ((a, c), (b, d)) = (pair(x), pair(x.wrapping_add(1)));
+    if a | b | c | d == 0 {
+        return 0;
+    }
+    let mix = |left, other| scale_light(left, 256 - right) + scale_light(other, right);
+    let light = scale_light(mix(a, b), 256 - below) + scale_light(mix(c, d), below);
     (light * light) >> 16
 }
 
@@ -190,12 +199,5 @@ pub const fn light_of(level: u8) -> u32 {
 /// `BRIGHT` on.
 #[inline(never)]
 pub fn level_of(light: u32) -> u8 {
-    let mut level = 0;
-    for bit in (0..8).rev() {
-        let next = level | 1 << bit;
-        if next * next <= light {
-            level = next;
-        }
-    }
-    level as u8
+    if light >= BRIGHT { FULL } else { small_root(light) as u8 }
 }

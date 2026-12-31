@@ -14,15 +14,21 @@ pub fn mul(a: i32, b: i32) -> i32 {
 
 /// Returns 0 for a division by 0, so that no pattern can stop the badge.
 ///
-/// The chip can divide 32 bits, but 64 bits only in slow software. A whole `b`
-/// needs one short division. A `b` below 256 needs three of them, a long division
-/// with 8 bits at a time.
+/// The chip can divide 32 bits, but 64 bits only in slow software. An `a` below 1 needs
+/// one short division, and so does a whole `b`. If both are below 256, a long division
+/// with 8 bits at a time needs two of them.
 pub fn div(a: i32, b: i32) -> i32 {
     let (ua, ub) = (a.unsigned_abs(), b.unsigned_abs());
     let quotient = if b == 0 {
         0
+    } else if ua < 1 << 16 {
+        (ua << 16) / ub
     } else if ub & 0xffff == 0 {
         ua / (ub >> 16)
+    } else if ua < 1 << 24 && ub < 1 << 24 {
+        let first = ua << 8;
+        let second = (first % ub) << 8;
+        ((first / ub) << 8) + second / ub
     } else if ub < 1 << 24 {
         let first = (ua % ub) << 8;
         let second = (first % ub) << 8;
@@ -33,54 +39,100 @@ pub fn div(a: i32, b: i32) -> i32 {
     if (a < 0) == (b < 0) { quotient as i32 } else { (quotient as i32).wrapping_neg() }
 }
 
-const STEPS: usize = 256;
+/// Half a turn of the sine, as the other half only differs in the sign.
+const STEPS: usize = 128;
 
-static SINE: [i32; STEPS + 1] = {
+static SINE: [u16; STEPS + 1] = {
     let mut table = [0; STEPS + 1];
     let mut i = 0;
     while i <= STEPS {
-        let x = i as f64 * core::f64::consts::TAU / STEPS as f64;
-        let x = if i > STEPS / 2 { x - core::f64::consts::TAU } else { x };
+        let x = i as f64 * core::f64::consts::PI / STEPS as f64;
         let (mut term, mut sum, mut n) = (x, x, 1);
         while n < 14 {
             term *= -x * x / ((2 * n) * (2 * n + 1)) as f64;
             sum += term;
             n += 1;
         }
-        table[i] = (sum * ONE as f64) as i32;
+        // 1 does not fit into 16 bits, and saturates.
+        table[i] = (sum * ONE as f64) as u16;
         i += 1;
     }
     table
 };
 
 pub fn sin(x: i32) -> i32 {
-    // Steps of the table per 1.0, with 24 more fractional bits.
-    const SCALE: u64 = ((STEPS as u64) << 40) / TAU as u64;
-    let position = ((x.rem_euclid(TAU) as u64 * SCALE) >> 24) as u32;
-    let (i, part) = ((position >> 16) as usize, (position & 0xffff) as i32);
-    SINE[i] + (((SINE[i + 1] - SINE[i]) * part) >> 16)
+    // Steps of the table per 1.0, with 24 more fractional bits. Whole turns fall off
+    // at the top.
+    const SCALE: i64 = ((STEPS as i64) << 41) / TAU as i64;
+    let position = ((i64::from(x) * SCALE) >> 24) as u32;
+    let (i, part) = ((position >> 16) as usize % STEPS, (position & 0xffff) as i32);
+    let (from, to) = (i32::from(SINE[i]), i32::from(SINE[i + 1]));
+    let half = from + (((to - from) * part) >> 16);
+    if position >> 16 & STEPS as u32 == 0 { half } else { -half }
 }
 
 pub fn cos(x: i32) -> i32 {
     sin(x.wrapping_add(TAU / 4))
 }
 
+/// The square roots of `i + 1/2` times 256, so that the middle of a step is exact.
+static ROOTS: [u16; 256] = {
+    let mut roots = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        roots[i] = ((i as u32 * 2 + 1) << 15).isqrt() as u16;
+        i += 1;
+    }
+    roots
+};
+
+/// The square root of a number below 65,536.
+pub fn small_root(x: u32) -> u32 {
+    let near = |shift: u32| u32::from(ROOTS[(x >> shift & 0xff) as usize]);
+    let root = match x {
+        0x1000.. => near(8) >> 4,
+        0x100.. => near(4) >> 6,
+        _ => near(0) >> 8,
+    };
+    match () {
+        () if root * root > x => root - 1,
+        () if (root + 1) * (root + 1) <= x => root + 1,
+        () => root,
+    }
+}
+
 /// The square root of a whole number. The upper 16 bits are exact.
 fn root(x: u64) -> i32 {
-    if x == 0 {
+    let (high, low) = ((x >> 32) as u32, x as u32);
+    let mut part = if high == 0 { low } else { high };
+    if part == 0 {
         return 0;
     }
-    // An even number of bits, so that the first or second bit of `part` is set.
-    let shift = (33 - x.leading_zeros() as i32) >> 1;
-    let part = if shift < 0 { (x as u32) << (-2 * shift) } else { (x >> (2 * shift)) as u32 };
-    // A line that is at most 3 % off, made exact by two steps of Newton's method.
-    let mut root = 22_500 + (part >> 16) * 44 / 64;
-    root = (root + part / root) / 2;
+    // Moves the first or second bit to the top, as an even shift halves for the root.
+    // The chip has no instruction that counts zeros.
+    let mut shift = 0;
+    if part < 1 << 16 {
+        (part, shift) = (part << 16, 16);
+    }
+    if part < 1 << 24 {
+        (part, shift) = (part << 8, shift | 8);
+    }
+    if part < 1 << 28 {
+        (part, shift) = (part << 4, shift | 4);
+    }
+    if part < 1 << 30 {
+        (part, shift) = (part << 2, shift | 2);
+    }
+    if high != 0 && shift != 0 {
+        part |= low.wrapping_shr(32 - shift);
+    }
+    // One step of Newton's method is at most 1 off.
+    let mut root = u32::from(ROOTS[(part >> 24) as usize]) << 4;
     root = (root + part / root) / 2;
     if root > 0xffff || root * root > part {
         root -= 1;
     }
-    if shift < 0 { (root >> -shift) as i32 } else { (root << shift) as i32 }
+    if high == 0 { root.wrapping_shr(shift / 2) as i32 } else { root.wrapping_shl(16 - shift / 2) as i32 }
 }
 
 pub fn sqrt(x: i32) -> i32 {

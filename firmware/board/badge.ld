@@ -33,10 +33,11 @@ SECTIONS
         *(.highcode);
         *(.highcode.*);
         /* The flash is far slower than the processor, so what runs for every
-         * pixel is in the RAM too, here or as an overlay. The patterns match mangled names: a module
-         * or function follows the length of its name. If one of them matches
-         * nothing, for example after a rename, its ASSERT fails. */
+         * pixel is in the RAM too, here or as an overlay. The patterns match mangled
+         * names: a module or function follows the length of its name. If one of them
+         * matches nothing, for example after a rename, its ASSERT fails. */
         hot_math = .; *(.text.*badge_core4math*); ASSERT(. > hot_math, "nothing matches hot_math");
+        hot_tables = .; *(.rodata.*badge_core4math*); ASSERT(. > hot_tables, "nothing matches hot_tables");
         hot_light = .; *(.text.*badge_core6canvas*9add_light*); ASSERT(. > hot_light, "nothing matches hot_light");
         hot_splat = .; *(.text.*badge_core6canvas*5splat*); ASSERT(. > hot_splat, "nothing matches hot_splat");
         hot_overlay = .; *(.text.*badge_core6canvas*18draw_name_in_front*); ASSERT(. > hot_overlay, "nothing matches hot_overlay");
