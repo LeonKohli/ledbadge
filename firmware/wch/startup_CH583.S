@@ -8,7 +8,7 @@
  * Copyright (c) 2021 Nanjing Qinheng Microelectronics Co., Ltd.
  * Attention: This software (modified or not) and binary are used for 
  * microcontroller manufactured by Nanjing Qinheng Microelectronics.
- * Modified: uncompressed first jump, followed by the board mark.
+ * Modified: uncompressed first jump, followed by the mark and the size.
  *******************************************************************************/
 
 	.section	.init,"ax",@progbits
@@ -19,8 +19,9 @@ _start:
     .option norvc
     j   handle_reset
     .option pop
-    /* Identifies an image for this badge, see MARK in core/src/storage.rs. */
+    /* Identifies a whole image for this badge, see is_firmware in core/src/storage.rs. */
     .ascii "LEDB"
+    .word   _image_size
 
     .section    .vector,"ax",@progbits
     .align  1
