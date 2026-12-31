@@ -2,7 +2,7 @@
 
 use badge_core::protocol::{CHUNK, Command, FORMULA_TOO_LONG, PACKET, Stream, VERSION};
 use badge_core::storage::{FIRMWARE_HEAD, Object, crc32, is_firmware};
-use badge_core::{FRAME_BYTES, HEIGHT, INPUTS, WIDTH};
+use badge_core::{FRAME_BYTES, HEIGHT, INPUTS, MAX_SOURCE_BYTES, WIDTH};
 use serialport::{SerialPort, SerialPortType};
 use std::io::{ErrorKind, Read, Write};
 use std::process::ExitCode;
@@ -125,10 +125,15 @@ impl Badge {
     }
 
     fn try_formula(&mut self, formula: &str) -> Result<()> {
-        // The badge parses after every piece. Only the answer to the last one counts.
+        if formula.len() > MAX_SOURCE_BYTES {
+            return Err("the formula is too long".into());
+        }
+        // The badge parses after every piece. Only the answer to the last one counts. An
+        // empty formula ends the one that is shown.
         let mut last = (0, Vec::new());
-        for (i, piece) in formula.as_bytes().chunks(CHUNK).enumerate() {
-            last = self.send(Command::Try, &[&[u8::try_from(i * CHUNK)?], piece].concat())?;
+        for offset in (0..formula.len().max(1)).step_by(CHUNK) {
+            let piece = &formula.as_bytes()[offset..formula.len().min(offset + CHUNK)];
+            last = self.send(Command::Try, &[&[offset as u8], piece].concat())?;
         }
         let at = match last {
             (0, _) => return Ok(()),
@@ -179,7 +184,10 @@ fn input(seconds: u8) -> Result<()> {
         for number in line?.split_whitespace().take(INPUTS) {
             body.extend(((number.parse::<f64>()? * 65_536.0) as i32).to_le_bytes());
         }
-        Badge::open()?.request(Command::Input, &body)?;
+        // The next line may get through, after an update for example.
+        if let Err(error) = Badge::open().and_then(|mut badge| badge.request(Command::Input, &body)) {
+            eprintln!("{error}");
+        }
     }
     Ok(())
 }

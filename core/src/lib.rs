@@ -30,5 +30,5 @@ mod uploads;
 pub use badge::Badge;
 pub use canvas::{FRAME_BYTES, HEIGHT, Levels, WIDTH};
 pub use effect::EFFECTS;
-pub use pattern::INPUTS;
+pub use pattern::{INPUTS, MAX_SOURCE_BYTES};
 pub use platform::{Battery, Beacon, Button, Link, Overlay, Platform, RadioMode};
