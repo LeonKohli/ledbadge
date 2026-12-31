@@ -53,11 +53,7 @@ static void save(void)
 {
 	calibration.magic = CALIBRATION_MAGIC;
 	calibration.check = checksum();
-	/* These mask the interrupts by themselves, see flash_begin in board.c. */
-	leds_pause();
-	EEPROM_ERASE(CALIBRATION_ADDRESS, EEPROM_PAGE_SIZE);
-	EEPROM_WRITE(CALIBRATION_ADDRESS, &calibration, sizeof(calibration));
-	leds_resume();
+	flash_save_data(CALIBRATION_ADDRESS, &calibration, sizeof(calibration));
 }
 
 /* The RTC counts ticks, units of two seconds, and days. */

@@ -26,9 +26,9 @@ mod c {
         pub safe fn board_charging() -> bool;
         pub safe fn board_button() -> i32;
         pub safe fn board_power_off();
-        pub fn board_install(from: u32, len: u32);
-        pub fn board_flash_erase(address: u32);
-        pub fn board_flash_write(address: u32, data: *const u8, len: u32);
+        pub fn flash_install(from: u32, len: u32);
+        pub fn flash_erase(address: u32);
+        pub fn flash_write(address: u32, data: *const u8, len: u32);
         pub safe fn leds_show(levels: &Levels, max: u8);
         pub safe fn clock_get(millis: &mut u64) -> bool;
         pub safe fn clock_set(millis: u64);
@@ -188,13 +188,13 @@ impl Platform for Board {
             (storage::FIRMWARE_MAX..FLASH_SIZE).contains(&address) && address.is_multiple_of(storage::BLOCK)
         );
         // SAFETY: this is a whole block behind the running firmware.
-        unsafe { c::board_flash_erase(address) }
+        unsafe { c::flash_erase(address) }
     }
 
     fn flash_write(&mut self, address: u32, data: &[u8]) {
         assert!(address >= storage::FIRMWARE_MAX && address + data.len() as u32 <= FLASH_SIZE);
         // SAFETY: the range lies behind the running firmware, and `data` is only read.
-        unsafe { c::board_flash_write(address, data.as_ptr(), data.len() as u32) }
+        unsafe { c::flash_write(address, data.as_ptr(), data.len() as u32) }
     }
 
     fn clock(&self) -> Option<u64> {
@@ -264,6 +264,6 @@ impl Platform for Board {
         }
         // SAFETY: `Uploads` in the core has checked the image that lies there, and
         // nothing has written to it since.
-        unsafe { c::board_install(storage::STAGING, len) }
+        unsafe { c::flash_install(storage::STAGING, len) }
     }
 }

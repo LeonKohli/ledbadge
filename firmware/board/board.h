@@ -45,10 +45,15 @@ int32_t board_button(void);
 /* Does not return. A button or USB power resets the chip. */
 void board_power_off(void);
 void GPIOA_IRQHandler(void);
+
+/* None of these report errors. Whoever writes has to read it back, as Upload::commit
+ * in core/src/storage.rs does. */
+void flash_erase(uint32_t address);
+void flash_write(uint32_t address, const uint8_t *data, uint32_t len);
+/* Replaces a page of the data flash, which is separate and has its own addresses. */
+void flash_save_data(uint32_t address, const void *data, uint32_t len);
 /* Copies a firmware image over the running one and restarts. */
-void board_install(uint32_t from, uint32_t len);
-void board_flash_erase(uint32_t address);
-void board_flash_write(uint32_t address, const uint8_t *data, uint32_t len);
+void flash_install(uint32_t from, uint32_t len);
 
 /* AES-128. This and crypto_random are for the radio interrupt, or for the main loop
  * after radio_lock: there is only one AES unit. */
