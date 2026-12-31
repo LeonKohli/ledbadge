@@ -154,6 +154,8 @@ impl Radio for Hardware {
 
     fn off(&mut self) {
         self.stop();
+        // Its time stands still now, and `wait_for_pause` must not wait for it.
+        LL_INTERRUPTS.clear(LL_ALARM_DONE);
         RF_POWER.clear(RF_POWER_ON);
     }
 
