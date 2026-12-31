@@ -26,7 +26,6 @@ use crate::scene::{BAD_APPLE, FILM, FIRST_PATTERN, NOTHING};
 use crate::settings::Settings;
 use crate::storage::Object;
 use crate::stored_patterns;
-use crate::time::Time;
 
 /// What an app can work with.
 pub struct Context<'a> {
@@ -41,13 +40,6 @@ pub struct Context<'a> {
     /// See `Command::Input`.
     pub inputs: &'a [i32; INPUTS],
     pub platform: &'a mut dyn Platform,
-}
-
-impl Context<'_> {
-    /// The time of day, or 0 if the clock is not set.
-    pub fn seconds_of_day(&self) -> u32 {
-        self.platform.clock().map_or(0, |millis| Time(millis).seconds_of_day())
-    }
 }
 
 /// A short press of a button.
@@ -134,7 +126,7 @@ impl Entry {
             Self::Phone => ("Phone", |_| Screen::Pair(pair::Pair::new())),
             Self::Effects => ("Effects", |c| Screen::Slideshow(slideshow::Slideshow::new(c.platform))),
             Self::Clock => ("Clock", |_| Screen::Clock(clock::Clock::new())),
-            Self::Eyes => ("Eyes", |_| Screen::Eyes(eyes::Eyes::new())),
+            Self::Eyes => ("Eyes", |c| Screen::Eyes(eyes::Eyes::new(c.now))),
             Self::Snake => ("Snake", |c| Screen::Snake(snake::Snake::new(c))),
             Self::Radio => ("Radio", |_| Screen::Scanner(scanner::Scanner::new())),
             Self::Battery => ("Battery", |_| Screen::info()),

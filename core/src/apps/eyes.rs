@@ -1,7 +1,8 @@
 use super::{App, Context, Press, Screen};
 use crate::canvas::{BRIGHT, Canvas, HEIGHT, WIDTH, scale_light};
-use crate::math::{self, ONE, fixed, mul};
+use crate::math::{self, HALF, ONE, fixed, mul};
 use crate::platform::Overlay;
+use crate::time::Time;
 
 /// The shape of an eye, in pixels. Moods differ only in these numbers.
 #[derive(Clone, Copy)]
@@ -67,7 +68,7 @@ const BLINK_MILLIS: u32 = 140;
 /// moves towards its goal step by step, so a mood can change at any time.
 pub struct Eyes {
     mood: Mood,
-    mood_until: Option<u32>,
+    mood_until: u32,
     face: Face,
     look_goal: (i32, i32),
     look: (i32, i32),
@@ -81,16 +82,16 @@ fn is_due(now: u32, at: u32) -> bool {
 }
 
 impl Eyes {
-    pub fn new() -> Self {
+    pub fn new(now: u32) -> Self {
         Self {
             mood: Mood::Awake,
-            mood_until: None,
+            mood_until: now.wrapping_add(6000),
             // The eyes start out closed and open first.
             face: Face { half_height: 0, ..Mood::Awake.face() },
             look_goal: (0, 0),
             look: (0, 0),
-            look_until: 0,
-            blink_at: 0,
+            look_until: now.wrapping_add(1500),
+            blink_at: now.wrapping_add(3000),
         }
     }
 
@@ -107,18 +108,12 @@ impl Eyes {
 
     fn feel(&mut self, mood: Mood, until: u32) {
         self.mood = mood;
-        self.mood_until = Some(until);
+        self.mood_until = until;
     }
 
     fn think(&mut self, context: &mut Context) {
         let now = context.now;
         let mut random = || context.platform.random() >> 8;
-        let Some(until) = self.mood_until else {
-            self.blink_at = now.wrapping_add(3000);
-            self.look_until = now.wrapping_add(1500);
-            self.feel(Mood::Awake, now.wrapping_add(6000));
-            return;
-        };
         if is_due(now, self.look_until) {
             let far = random() % 3 > 0;
             let mut to =
@@ -131,9 +126,10 @@ impl Eyes {
             let pause = if random() % 6 == 0 { 120 } else { 2500 + random() % 3500 };
             self.blink_at = now.wrapping_add(pause);
         }
-        if is_due(now, until) {
-            let is_night = context.platform.clock().is_some()
-                && (2 * 3600..7 * 3600).contains(&context.seconds_of_day());
+        if is_due(now, self.mood_until) {
+            let clock = context.platform.clock();
+            let is_night =
+                clock.is_some_and(|millis| (2 * 3600..7 * 3600).contains(&Time(millis).seconds_of_day()));
             let is_sleepy = is_night || context.battery.percent() < 15;
             let random = context.platform.random() >> 8;
             let (mood, millis) = self.mood.next(random, is_sleepy);
@@ -177,7 +173,6 @@ impl Face {
     /// distance from the middle of the eye, and the nose is at positive `x`.
     fn coverage(&self, x: i32, y: i32) -> i32 {
         const CORNER: i32 = fixed(3.0);
-        const HALF: i32 = ONE / 2;
         let half_height = self.half_height.max(HALF);
         let corner = CORNER.min(half_height);
         let outside =
