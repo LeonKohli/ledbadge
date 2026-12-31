@@ -1,6 +1,6 @@
 use crate::rig::{LIT_COLUMN, Rig, name};
 use badge_core::protocol::{Command, Status};
-use badge_core::storage::Object;
+use badge_core::storage::{self, Object};
 use badge_core::{Button, HEIGHT, Link, Platform};
 
 #[test]
@@ -25,6 +25,14 @@ fn settings_survive_a_restart() {
     }
     rig.restart();
     assert_ne!(before, rig.usb(Command::GetSettings, &[]));
+}
+
+#[test]
+fn settings_of_an_older_firmware_with_fewer_of_them_are_kept() {
+    let mut rig = Rig::new();
+    storage::store(&mut rig.board, Object::Settings, &[1, 205, 42, 3]);
+    rig.restart();
+    assert_eq!(rig.usb(Command::GetSettings, &[]), [1, 205, 42, 3, 0, 0, 0, 0]);
 }
 
 #[test]

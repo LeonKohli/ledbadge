@@ -32,12 +32,11 @@ impl Settings {
         start_scene: NOTHING,
     };
 
+    /// Another firmware may have stored fewer or more bytes, so new settings go to the end.
     pub fn load(platform: &dyn Platform) -> Self {
-        if Object::Settings.len(platform) != LEN as u32 {
-            return Self::DEFAULT;
-        }
-        let mut bytes = [0; LEN];
-        Object::Settings.read(platform, 0, &mut bytes);
+        let mut bytes = Self::DEFAULT.to_bytes();
+        let len = Object::Settings.len(platform).min(LEN as u32) as usize;
+        Object::Settings.read(platform, 0, &mut bytes[..len]);
         Self::from_bytes(bytes)
     }
 
