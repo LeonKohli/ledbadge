@@ -240,14 +240,21 @@ export class BadgeClient {
       await this.request(Command.Begin, Uint8Array.of(object, ...littleEndian(data.length)));
       let next = 0;
       let done = 0;
+      let hasFailed = false;
       // The badge takes the pieces only in order. All workers take them from
       // `next`, and the transport keeps the order in which they send.
       const work = async (): Promise<void> => {
-        while (next < data.length && isWanted()) {
+        while (next < data.length && !hasFailed && isWanted()) {
           const start = next;
           next += CHUNK;
           const piece = data.subarray(start, start + CHUNK);
-          await this.request(Command.Write, Uint8Array.of(...littleEndian(start), ...piece));
+          try {
+            await this.request(Command.Write, Uint8Array.of(...littleEndian(start), ...piece));
+          } catch (error) {
+            hasFailed = true;
+            throw error;
+          }
+          if (hasFailed) return;
           done += piece.length;
           onProgress(done / data.length);
         }
