@@ -133,7 +133,7 @@ pub struct Pairing {
     /// The addresses of the connection: the phone's and the badge's own.
     addresses: [Address; 2],
     /// Of the badge, never sent before the link is encrypted.
-    identity_address: Address,
+    pub identity_address: Address,
     step: Step,
     exchange: Exchange,
 }
@@ -152,10 +152,6 @@ impl Pairing {
             step: Step::Request,
             exchange: Exchange::EMPTY,
         }
-    }
-
-    pub fn set_identity_address(&mut self, address: Address) {
-        self.identity_address = address;
     }
 
     /// Starts over with another phone.

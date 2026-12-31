@@ -37,7 +37,7 @@ pub fn encode(pictures: &[u8], settings: &Settings, thrift: f32) -> Vec<u8> {
     let max = settings.max;
     let mut levels: Levels = [[0; HEIGHT]; WIDTH];
     let mut chances = [Chance::START; QUESTIONS];
-    let mut coder = Coder::default();
+    let mut coder = Coder { low: 0, range: u32::MAX, bytes: Vec::new() };
     for i in 0..pictures.len() {
         let ahead = &pictures[i..pictures.len().min(i + LOOKAHEAD)];
         begin_picture(&mut levels);
@@ -144,12 +144,6 @@ struct Coder {
     low: u64,
     range: u32,
     bytes: Vec<u8>,
-}
-
-impl Default for Coder {
-    fn default() -> Self {
-        Self { low: 0, range: u32::MAX, bytes: Vec::new() }
-    }
 }
 
 impl Coder {

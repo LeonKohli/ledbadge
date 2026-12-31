@@ -126,7 +126,7 @@ impl Ble {
         // A static device address, Core Vol 6 Part B 1.3.2.1.
         unique[5] |= 0xC0;
         let pairing = &mut self.l2cap.pairing;
-        pairing.set_identity_address(Address { is_random: true, bytes: unique });
+        pairing.identity_address = Address { is_random: true, bytes: unique };
         if let Some(bonds) = bonds {
             pairing.bonds = Bonds::from_bytes(bonds);
         } else {

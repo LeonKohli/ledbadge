@@ -76,7 +76,7 @@ pub struct Fragment<'a> {
 }
 
 pub type Outgoing = Queue<Message, 6>;
-/// How many messages a packet from the phone can cause.
+/// How many messages a packet from the phone can cause while the phone may send more.
 const MAX_RESPONSES: usize = 2;
 
 pub struct L2cap {
