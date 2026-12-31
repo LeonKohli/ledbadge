@@ -116,9 +116,8 @@ async function mergeStored(stored: Stored, ask: Questions): Promise<void> {
     hasName && !hasSameName && !isOutdated && (!isNamed || (await ask.useNameFromBadge(stored.name)));
   const pages = usesName ? decodeName(stored.name) : state.pages;
   // Someone who chose an effect or a film but no name yet keeps their choice.
-  const usesSettings = usesName
-    ? isNamed || !hasUserContent
-    : (hasSameName || isOutdated) && settingsChanged(stored);
+  const usesSettings =
+    !hasUserContent || (usesName ? isNamed : (hasSameName || isOutdated) && settingsChanged(stored));
   if (!usesSettings) {
     change({ pages, patterns });
     return;
@@ -294,7 +293,7 @@ export async function install(image: Uint8Array, onProgress: (share: number) => 
   const { session } = active;
   await session.badge.store(StoredObject.Firmware, image, onProgress);
   disconnect();
-  // An older firmware starts with the name.
+  // The badge starts with the name.
   delete session.known.showing;
   // Over USB, the browser reports the badge when it is back.
   if (session.transport.reopen) void reconnect(session);
