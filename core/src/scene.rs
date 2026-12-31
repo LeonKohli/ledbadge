@@ -80,6 +80,13 @@ impl Scene {
     }
 }
 
+/// Whether there is something to show.
+// Not inlined: a scene would take up stack in its caller.
+#[inline(never)]
+pub fn exists(platform: &dyn Platform, number: u8) -> bool {
+    !matches!(Scene::load(platform, number), Scene::Nothing)
+}
+
 /// Also makes the title the last picture, from which a pattern continues.
 pub fn draw_title(context: &mut Context, number: u8) {
     let canvas = &mut *context.canvas;

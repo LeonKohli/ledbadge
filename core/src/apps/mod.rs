@@ -119,7 +119,7 @@ pub static ENTRIES: [Entry; 15] = [
         open: |c| Screen::Slideshow(slideshow::Slideshow::of_apps(c.platform)),
         is_empty: |platform| stored_patterns::next(platform, NOTHING, true).is_none(),
     },
-    Entry::new("Bad Apple", |_| Screen::Slideshow(slideshow::Slideshow::visiting(BAD_APPLE))),
+    Entry::new("Bad Apple", |_| Screen::scene(BAD_APPLE)),
     Entry::new("Group", |c| Screen::Together(together::Together::new(c.now))),
     Entry::new("Off", |_| Screen::off()),
     Entry::new("More", |_| Screen::more()),
@@ -156,10 +156,10 @@ impl Screen {
         Self::Off(menu::Off)
     }
 
-    /// What the badge shows when it is switched on: the name, or the scene that was
-    /// last chosen to stay alone.
+    /// What the badge shows when it is switched on: the name, or the scene that the
+    /// user keeps in its place with the side button.
     pub fn start(scene: u8) -> Self {
-        if scene == NOTHING { Self::name() } else { Self::scene(scene) }
+        if scene == NOTHING { Self::name() } else { Self::Slideshow(slideshow::Slideshow::kept(scene)) }
     }
 
     /// The scene for `start` that brings this screen back. `None` for what is only
@@ -167,14 +167,14 @@ impl Screen {
     pub fn start_scene(&self) -> Option<u8> {
         match self {
             Self::Name(_) => Some(NOTHING),
-            Self::Slideshow(slideshow) => slideshow.chosen(),
+            Self::Slideshow(slideshow) => slideshow.kept_scene(),
             _ => None,
         }
     }
 
-    /// Stays on one scene.
+    /// Shows one scene, until the user keeps it or goes elsewhere.
     pub fn scene(number: u8) -> Self {
-        Self::Slideshow(slideshow::Slideshow::only(number))
+        Self::Slideshow(slideshow::Slideshow::visiting(number))
     }
 
     /// Shows a formula that is not stored.

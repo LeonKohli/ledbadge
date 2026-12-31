@@ -45,7 +45,8 @@ stays dark, repeat these steps.
 
 A press of the top button switches the badge on again. In the menu, the top button
 goes to the next entry and the side button opens it. **Effects** there runs effects
-without the name: the top button goes to the next one, and the side button stays on it.
+without the name: the top button goes to the next one, and the side button keeps it.
+The badge then also starts with it, until you go back to the name.
 
 When the battery is low, the display gets darker. Updates need some charge or the
 cable.
