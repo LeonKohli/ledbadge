@@ -7,9 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* build.rs defines these from the constants in Rust:
- * PACKET, the size of the USB endpoints, and of the largest request or response.
- * RADIO_MAX_PAYLOAD, the most that radio_start_sending and radio_reply take. */
+/* build.rs defines PACKET, the size of the largest request or response. */
 
 /* The same numbers as Button in core/src/platform.rs. */
 enum board_button {
@@ -22,11 +20,6 @@ enum board_button {
 };
 
 void board_init(void);
-/* Feeds the watchdog and sleeps for a millisecond or until board_wake. Without this
- * call the watchdog resets the badge after half a second. */
-void board_poll(void);
-/* For an interrupt that has something for the main loop. */
-void board_wake(void);
 /* For work that may take longer than the watchdog allows. */
 void board_feed_watchdog(void);
 void board_watchdog(bool enabled);
@@ -52,13 +45,6 @@ void flash_save_data(uint32_t address, const void *data, uint32_t len);
 /* Copies a firmware image over the running one and restarts. */
 void flash_install(uint32_t from, uint32_t len);
 
-/* AES-128. This and crypto_random are for the radio interrupt, or for the main loop
- * after radio_lock: there is only one AES unit. */
-void crypto_encrypt(const uint32_t key[4], const uint32_t block[4], uint32_t encrypted[4]);
-void crypto_random(uint32_t random[4]);
-/* Needs the ADC, so it comes after Battery::new and before the first measurement. */
-void crypto_init(void);
-
 void leds_pause(void);
 void leds_resume(void);
 
@@ -72,33 +58,9 @@ void clock_power_off(void);
 /* Leaves the bus. */
 void usb_off(void);
 
-/* The Radio trait of ble/src/radio.rs, which explains these functions and the
- * unit of all times. The radio interrupt calls them, too. The main loop has to
- * mask it first, with radio_lock. */
-uint32_t radio_now(void);
-void radio_set_alarm(uint32_t at);
-void radio_start_sending(uint8_t channel, uint32_t access_address, uint32_t crc_init, uint8_t header,
-			 const uint8_t *payload, uint8_t len);
-void radio_start_listening(uint8_t channel, uint32_t access_address, uint32_t crc_init);
-void radio_reply(uint8_t header, const uint8_t *payload, uint8_t len);
-void radio_keep_listening(void);
-void radio_stop(void);
-void radio_off(void);
-
-void radio_init(void);
-void radio_lock(void);
-void radio_unlock(void);
-void LLE_IRQHandler(void);
-/* Whether a packet is being sent or received. The LEDs must not switch then: the
- * noise would damage it. For the LED interrupt. */
-bool radio_is_busy(void);
+/* For good: the interrupt stays masked. */
+void radio_switch_off(void);
 /* Waits until the radio has nothing to do for this long, but not forever. */
 void radio_wait_for_pause(uint32_t millis);
-
-/* Defined in src/radio.rs and called from the radio interrupt. len is 0 if the
- * packet had a wrong CRC. */
-void ble_sent(uint32_t at);
-void ble_received(uint32_t at, const uint8_t *pdu, uint32_t len, int8_t rssi);
-void ble_alarm_fired(void);
 
 #endif

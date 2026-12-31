@@ -3,9 +3,9 @@
 
 use crate::{
     battery::{self, Battery},
-    chip, leds, radio, usb,
+    chip, curve, leds, power, radio, usb,
 };
-use badge_ble::{BONDS_LEN, Ble, KeyPair, KeyResult, KeyTask, Mode};
+use badge_ble::{BONDS_LEN, Ble, Mode};
 use badge_core::{
     Beacon, Button, Levels, Link, Overlay, Platform, RadioMode,
     protocol::{PACKET, Stream},
@@ -13,15 +13,13 @@ use badge_core::{
 };
 
 mod c {
-    // SAFETY: the declarations match board/board.h and p256-m/p256-m.h. The safe functions take only
+    // SAFETY: the declarations match board/board.h. The safe functions take only
     // values and references, and the main loop may call them at any time.
     unsafe extern "C" {
         pub safe fn board_init();
-        pub safe fn board_poll();
-        pub safe fn board_feed_watchdog();
+        pub safe fn clock_poll();
         pub safe fn board_watchdog(enabled: bool);
         pub safe fn board_millis() -> u32;
-        pub safe fn crypto_init();
         pub safe fn board_unique(unique: &mut [u8; 6]);
         pub safe fn board_button() -> i32;
         pub safe fn board_power_off();
@@ -31,12 +29,6 @@ mod c {
         pub fn flash_write(address: u32, data: *const u8, len: u32);
         pub safe fn clock_get(millis: &mut u64) -> bool;
         pub safe fn clock_set(millis: u64);
-        pub safe fn p256_gen_keypair(private: &mut [u8; 32], public: &mut [[u8; 32]; 2]) -> i32;
-        pub safe fn p256_ecdh_shared_secret(
-            secret: &mut [u8; 32],
-            private: &[u8; 32],
-            public: &[[u8; 32]; 2],
-        ) -> i32;
     }
 }
 
@@ -47,7 +39,7 @@ pub struct Board {
     battery: Battery,
     usb: usb::Saver,
     received: Stream,
-    /// Not for cryptography, see `crypto_random` in board/board.h.
+    /// Not for cryptography, see `crypto::Random`.
     random: u32,
     /// The time of the frame that is drawn, as `Badge::tick` gets it.
     pub now: u32,
@@ -58,11 +50,13 @@ impl Board {
     pub fn start() -> Self {
         c::board_init();
         let battery = Battery::new();
-        c::crypto_init();
+        radio::seed_random();
         leds::start();
+        let usb = usb::Saver::new();
+        radio::start();
         let mut unique = [0; 6];
         c::board_unique(&mut unique);
-        let board = Self { battery, usb: usb::Saver::new(), received: Stream::new(), random: 0, now: 0 };
+        let board = Self { battery, usb, received: Stream::new(), random: 0, now: 0 };
         let mut bonds = [0; BONDS_LEN];
         let is_stored = Object::BluetoothKeys.len(&board) == BONDS_LEN as u32;
         if is_stored {
@@ -76,7 +70,7 @@ impl Board {
     pub fn pair(&mut self) {
         if let Some(task) = radio::with(|ble, _| ble.take_key_task()) {
             c::board_watchdog(false);
-            let result = calculate(&task);
+            let result = curve::calculate(&task);
             c::board_watchdog(true);
             radio::with(|ble, radio| ble.finish_key_task(radio, result));
         }
@@ -87,8 +81,10 @@ impl Board {
 
     /// Sleeps for a millisecond, or until USB or the radio has something, and feeds the watchdog.
     pub fn poll(&mut self) {
+        power::feed_watchdog();
+        c::clock_poll();
         self.usb.poll(self.millis());
-        c::board_poll();
+        power::sleep();
     }
 
     pub fn millis(&self) -> u32 {
@@ -150,26 +146,6 @@ impl Board {
     }
 }
 
-fn calculate(task: &KeyTask) -> KeyResult {
-    const SUCCESS: i32 = 0;
-    match task {
-        KeyTask::Generate => {
-            let mut pair = KeyPair { private: [0; 32], public: [[0; 32]; 2] };
-            match c::p256_gen_keypair(&mut pair.private, &mut pair.public) {
-                SUCCESS => KeyResult::Generated(pair),
-                _ => KeyResult::Failed,
-            }
-        }
-        KeyTask::Combine { private, phone_public } => {
-            let mut secret = [0; 32];
-            match c::p256_ecdh_shared_secret(&mut secret, private, phone_public) {
-                SUCCESS => KeyResult::Combined(secret),
-                _ => KeyResult::Failed,
-            }
-        }
-    }
-}
-
 /// Mixes `value` into the state of the random numbers.
 fn stir(state: u32, value: u32) -> u32 {
     let state = (state ^ value).wrapping_mul(0x9E37_79B1);
@@ -188,7 +164,7 @@ impl Platform for Board {
     fn flash_read(&self, address: u32, buffer: &mut [u8]) {
         assert!(address + buffer.len() as u32 <= FLASH_SIZE);
         // Checking a whole firmware takes about as long as the watchdog waits.
-        c::board_feed_watchdog();
+        power::feed_watchdog();
         let from = core::ptr::with_exposed_provenance::<u8>(address as usize);
         // SAFETY: the range lies inside the flash, which is mapped at 0. The core
         // only reads objects, which all lie behind the running firmware, so

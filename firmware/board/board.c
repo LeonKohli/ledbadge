@@ -202,8 +202,7 @@ void board_power_off(void)
 	bool charging = board_charging();
 
 	/* Any interrupt would end the sleep at once. */
-	radio_lock();
-	radio_off();
+	radio_switch_off();
 	usb_off();	/* the host would wait for answers */
 	leds_pause();
 	PFIC_DisableIRQ(TMR0_IRQn);
@@ -234,7 +233,7 @@ void board_power_off(void)
 	LowPower_Shutdown(0);
 }
 
-/* ---- start and main loop */
+/* ---- start */
 
 void board_init(void)
 {
@@ -246,28 +245,7 @@ void board_init(void)
 	/* Before any interrupt is enabled, which would disturb its measurement. */
 	clock_init();
 	board_feed_watchdog();
-	radio_init();
 	board_feed_watchdog();
-}
-
-static volatile bool woken;
-
-__HIGH_CODE
-void board_wake(void)
-{
-	woken = true;
-}
-
-/* The LED interrupt ends a __WFI up to 30 times in a millisecond. If the main loop ran
- * every time, that would take more power than drawing the picture. */
-__HIGH_CODE
-static void sleep(void)
-{
-	uint32_t began_at = (uint32_t)SysTick->CNT;
-
-	while (!woken && (uint32_t)SysTick->CNT - began_at < FREQ_SYS / 1000)
-		__WFI();
-	woken = false;
 }
 
 void board_load(uint8_t overlay)
@@ -282,11 +260,4 @@ void board_load(uint8_t overlay)
 	memcpy(overlay_ram, overlays[overlay], (size_t)(overlays[overlay + 1] - overlays[overlay]));
 	__asm__ volatile("fence.i");
 	loaded = overlay;
-}
-
-void board_poll(void)
-{
-	board_feed_watchdog();
-	clock_poll();
-	sleep();
 }

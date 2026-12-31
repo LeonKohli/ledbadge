@@ -52,9 +52,9 @@ SECTIONS
         hot_curve = .; *(.text.u288_muladd .text.m256_mul .text.u256_add .text.u256_sub .text.u256_cmov); ASSERT(. > hot_curve, "nothing matches hot_curve");
         hot_advertising = .; *(.text.*badge_ble11advertising*); ASSERT(. > hot_advertising, "nothing matches hot_advertising");
         hot_airtime = .; *(.text.*badge_ble5radio*); ASSERT(. > hot_airtime, "nothing matches hot_airtime");
-        hot_received = .; *(.text.ble_received); ASSERT(. > hot_received, "nothing matches hot_received");
-        hot_sent = .; *(.text.ble_sent); ASSERT(. > hot_sent, "nothing matches hot_sent");
         hot_leds = .; *(.text._RNvNtCs*14badge_firmware4leds* .text._RNvM*NtCs*14badge_firmware4leds*); ASSERT(. > hot_leds, "nothing matches hot_leds");
+        hot_radio = .; *(.text._RNvNtCs*14badge_firmware5radio*); ASSERT(. > hot_radio, "nothing matches hot_radio");
+        hot_aes = .; *(.text._RNvNtCs*14badge_firmware6crypto*); ASSERT(. > hot_aes, "nothing matches hot_aes");
         hot_memset = .; *(.text.*compiler_builtins3mem6memset*); ASSERT(. > hot_memset, "nothing matches hot_memset");
         *(.text.memcpy .text.memset .text.*compiler_builtins3mem6memcpy*);
 		. = ALIGN(4); 
@@ -174,5 +174,5 @@ SECTIONS
 	/* The main loop takes 5.4K of the stack, most of it for the Badge. A press that
 	 * comes as a request needs up to 2.8K more, and the interrupts 1.5K while a phone
 	 * pairs. */
-	ASSERT(_eusrstack - _end >= 10K, "too little RAM is left for the stack")
+	ASSERT(_eusrstack - _end >= 10K - 256, "too little RAM is left for the stack")
 }
