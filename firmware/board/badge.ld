@@ -11,11 +11,9 @@ SECTIONS
 {
 	.init :
 	{
-		_sinit = .;
 		. = ALIGN(4);
 		KEEP(*(SORT_NONE(.init)))
 		. = ALIGN(4);
-		_einit = .;
 	} >FLASH AT>FLASH
 	
     .highcodelalign : 
@@ -93,10 +91,6 @@ SECTIONS
 		*(.text.*)
 		*(.rodata)
 		*(.rodata*)
-  *(.sdata2.*)
-		*(.glue_7)
-		*(.glue_7t)
-		*(.gnu.linkonce.t.*)
 		. = ALIGN(4);
 		overlays = .;
 		LONG(LOADADDR(.overlay_pattern))
@@ -110,9 +104,6 @@ SECTIONS
 		LONG(LOADADDR(.overlay_fields) + SIZEOF(.overlay_fields))
 	} >FLASH AT>FLASH 
 
-	PROVIDE( _etext = . );
-	PROVIDE( _eitcm = . );	
-
 	.dlalign :
 	{
 		. = ALIGN(4); 
@@ -123,13 +114,10 @@ SECTIONS
 	{
 		. = ALIGN(4); 
 		PROVIDE(_data_vma = .);
-    	*(.gnu.linkonce.r.*)
     	*(.data .data.*)
-    	*(.gnu.linkonce.d.*)
 		. = ALIGN(8);
     	PROVIDE( __global_pointer$ = . + 0x800 );
     	*(.sdata .sdata.*)
-    	*(.gnu.linkonce.s.*)
     	. = ALIGN(8);
     	*(.srodata.cst16)
     	*(.srodata.cst8)
@@ -148,9 +136,7 @@ SECTIONS
 		. = ALIGN(4);
 		PROVIDE( _sbss = .);
   	    *(.sbss*)
-        *(.gnu.linkonce.sb.*)
 		*(.bss*)
-     	*(.gnu.linkonce.b.*)		
 		*(COMMON*)
 		. = ALIGN(4);
 		PROVIDE( _ebss = .);
@@ -163,7 +149,6 @@ SECTIONS
 	} >RAM
 
 	PROVIDE( _end = . );
-	PROVIDE( end = . );
 	
 	.stack ORIGIN(RAM)+LENGTH(RAM) :
 	{
