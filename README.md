@@ -110,13 +110,13 @@ preview. To publish a release, push a tag that matches the version in
 This project began as a fork of FOSSASIA's
 [badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) and was
 then rewritten; the ASCII font, the linker script and the power-off sequence
-still come from there. The startup
-code and a flash library that exists only as a binary come from
+still come from there. The startup code comes from
 [WCH](https://github.com/openwch/ch583), whose drivers were also the model for
 those in Rust. [ch32fun](https://github.com/cnlohr/ch32fun) showed how to use
-the radio and the AES unit, and [p256-m](https://github.com/mpg/p256-m) computes
-the elliptic curve for pairing. [tixy.land](https://tixy.land) inspired the
-formulas and [RoboEyes](https://github.com/FluxGarage/RoboEyes) the eyes.
+the radio, the AES unit and the flash controller, and
+[p256-m](https://github.com/mpg/p256-m) computes the elliptic curve for pairing.
+[tixy.land](https://tixy.land) inspired the formulas and
+[RoboEyes](https://github.com/FluxGarage/RoboEyes) the eyes.
 
 It is a hobby project and not affiliated with the maker of the badge.
 

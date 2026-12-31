@@ -8,15 +8,14 @@ https://github.com/fossasia/badgemagic-firmware (Apache-2.0), all modified:
 - the power-off sequence in firmware/src/power.rs, which also uses
   https://github.com/Timon-sys/badgemagic-toolkit (Apache-2.0)
 
-This product includes startup code and the binary library libISP583.a from
-https://github.com/openwch/ch583 (Apache-2.0),
-Copyright (c) 2021 Nanjing Qinheng Microelectronics Co., Ltd., in
-firmware/wch: libISP583.a as of 2022-01-08, startup_CH583.S, modified, from
-commit a331b66. The drivers in firmware/src are written after those from the same
-commit.
-WCH publishes the library only as a binary. Its source files state: "This
-software (modified or not) and binary are used for microcontroller manufactured
-by Nanjing Qinheng Microelectronics."
+This product includes startup code from https://github.com/openwch/ch583
+(Apache-2.0), Copyright (c) 2021 Nanjing Qinheng Microelectronics Co., Ltd., in
+firmware/wch: startup_CH583.S, modified, from commit a331b66. The drivers in
+firmware/src are written after those from the same commit, and
+firmware/src/flash/controller.rs after the binary library libISP583.a as of
+2022-01-08. The source files of WCH state: "This software (modified or not) and
+binary are used for microcontroller manufactured by Nanjing Qinheng
+Microelectronics."
 
 This product includes p256-m, https://github.com/mpg/p256-m, by Manuel
 Pégourié-Gonnard, from commit 01dc850, in firmware/p256-m. Of its two licenses,
@@ -57,8 +56,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-CH582 radio and AES unit (firmware/src/radio, firmware/src/crypto.rs)
-The register sequences follow iSLER.h and the AES example:
+CH582 radio, AES unit and flash controller (firmware/src/radio,
+firmware/src/crypto.rs, firmware/src/flash/controller.rs)
+The register sequences follow iSLER.h, the AES example and ch5xx_flash.h:
 https://github.com/cnlohr/ch32fun
 ==============================================================================
 

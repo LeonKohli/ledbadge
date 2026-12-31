@@ -138,7 +138,7 @@ impl Interrupt {
 }
 
 pub fn without_interrupts<T>(work: impl FnOnce() -> T) -> T {
-    let enabled = ENABLED.map(Register::read);
+    let enabled = [ENABLED[0].read(), ENABLED[1].read()];
     DISABLE[0].write(u32::MAX);
     DISABLE[1].write(u32::MAX);
     let result = work();

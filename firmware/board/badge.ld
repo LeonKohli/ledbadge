@@ -56,8 +56,18 @@ SECTIONS
         hot_memset = .; *(.text.*compiler_builtins3mem6memset*); ASSERT(. > hot_memset, "nothing matches hot_memset");
         *(.text.memcpy .text.memset .text.*compiler_builtins3mem6memcpy*);
 		. = ALIGN(4); 
+    } >RAM AT>FLASH
+
+    /* Runs while the flash cannot be read, so NOCROSSREFS_TO below refuses calls and
+     * constants that lie there. */
+    .flash_writing :
+    {
+        *(.text.*badge_firmware5flash10controller*)
+        *(.flash_writing.*)
+        . = ALIGN(4);
         PROVIDE(_highcode_vma_end = .);
     } >RAM AT>FLASH
+    ASSERT(SIZEOF(.flash_writing) > 0, "nothing matches flash_writing")
 
     /* Code that takes turns in the same RAM, see Overlay in core/src/platform.rs.
      * Nothing but the function that loads an overlay may call into it, and never an
@@ -161,3 +171,5 @@ SECTIONS
 	 * pairs. */
 	ASSERT(_eusrstack - _end >= 10K, "too little RAM is left for the stack")
 }
+
+NOCROSSREFS_TO(.text .flash_writing)

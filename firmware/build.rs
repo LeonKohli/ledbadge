@@ -1,4 +1,4 @@
-//! Compiles and links the startup code and the elliptic curve, and links WCH's library.
+//! Compiles and links the startup code and the elliptic curve.
 use std::{env, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -26,7 +26,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("cargo:rustc-link-arg=-nostartfiles");
     println!("cargo:rustc-link-arg=-T{}", root.join("board/badge.ld").display());
-    println!("cargo:rustc-link-arg={}", root.join("wch/libISP583.a").display());
     for folder in ["wch", "board", "p256-m"] {
         println!("cargo:rerun-if-changed={}", root.join(folder).display());
     }
