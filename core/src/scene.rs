@@ -45,8 +45,8 @@ impl Scene {
             BAD_APPLE => Self::Film(Film::new(Source::BadApple)),
             _ => {
                 let mut pattern = Pattern::new();
-                stored_patterns::load(platform, number - FIRST_PATTERN, &mut pattern);
-                if pattern.is_empty() { Self::Nothing } else { Self::Pattern(pattern) }
+                let loaded = stored_patterns::load(platform, number - FIRST_PATTERN, &mut pattern);
+                if loaded.is_ok() { Self::Pattern(pattern) } else { Self::Nothing }
             }
         }
     }

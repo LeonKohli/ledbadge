@@ -1,6 +1,6 @@
 //! The patterns in the flash, one formula per line.
 
-use crate::pattern::{self, MAX_SOURCE_BYTES, Pattern};
+use crate::pattern::{self, Error, MAX_SOURCE_BYTES, Pattern};
 use crate::platform::Platform;
 use crate::storage::Object;
 
@@ -14,10 +14,10 @@ pub fn next(platform: &dyn Platform, after: u8, is_app: bool) -> Option<u8> {
     Some(number)
 }
 
-/// Reads the pattern in line `index`. It is empty if there is no valid one.
-pub fn load(platform: &dyn Platform, index: u8, pattern: &mut Pattern) {
+/// Reads the pattern in line `index`. Fails if there is no valid one.
+pub fn load(platform: &dyn Platform, index: u8, pattern: &mut Pattern) -> Result<(), Error> {
     let line = lines(platform).nth(usize::from(index));
-    let _ = pattern.parse(line.as_ref().and_then(Line::text).unwrap_or(""));
+    pattern.parse(line.as_ref().and_then(Line::text).unwrap_or(""))
 }
 
 /// Whether the pattern in line `index` is made of the name.

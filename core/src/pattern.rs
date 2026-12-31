@@ -151,8 +151,6 @@ const FUNCTIONS: [(&str, usize, Op); 15] = [
     ("in", 1, Op::Input),
 ];
 
-/// The place of `Pattern::result` in an empty pattern. `y` has another one.
-const EMPTY: u8 = 2;
 const VARIABLES: [&str; 10] = ["t", "x", "y", "i", "h", "m", "s", "a", "b", "p"];
 /// The words that make a pattern an app, because without the buttons or an input it
 /// would only stand still.
@@ -206,7 +204,7 @@ impl Pattern {
             ops: [Instruction { op: Op::Neg, to: 0, a: 0, b: 0 }; MAX_OPS],
             len: 0,
             frame_len: 0,
-            result: EMPTY,
+            result: 0,
             constants: [0; MAX_CONSTANTS],
             constants_len: 0,
             is_app: false,
@@ -215,9 +213,8 @@ impl Pattern {
         }
     }
 
-    /// Replaces this pattern by the formula, or by the empty pattern if the
-    /// formula is wrong. It works in place because the stack is too small for
-    /// copies.
+    /// Replaces this pattern by the formula. If that is wrong, the pattern must not
+    /// be used. It works in place because the stack is too small for copies.
     pub fn parse(&mut self, source: &str) -> Result<(), Error> {
         (self.len, self.frame_len, self.constants_len) = (0, 0, 0);
         (self.is_app, self.presses, self.pressed_at) = (is_app(source), [0; 2], None);
@@ -231,15 +228,11 @@ impl Pattern {
             nesting: 0,
             out: self,
         };
-        let result = parser.formula();
-        self.result = if result.is_ok() { parser.stack[0] } else { EMPTY };
+        parser.formula()?;
+        self.result = parser.stack[0];
         // It grew downwards.
         self.ops[MAX_OPS - self.frame_len..].reverse();
-        result
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.result == EMPTY
+        Ok(())
     }
 
     fn column_ops(&self) -> &[Instruction] {
