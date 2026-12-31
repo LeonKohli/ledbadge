@@ -8,6 +8,10 @@
  * bit. Bit 0 would be too short to switch. It is as long as bit 1, but only shown
  * in every other frame. Showing it less often would flicker.
  *
+ * Text has few different levels. A group with fewer of them than bits is lit once for
+ * each level instead, with all LEDs that are at least that bright, for as long as the
+ * level is above the next lower one. Every time costs an interrupt.
+ *
  * All LEDs of a group share the current of one pin. The more are lit, the less
  * each one gets: about 1 / (n + SHARED_LOAD). The time is stretched by the same
  * factor, so a pixel looks the same whatever is lit next to it. A picture with
@@ -34,6 +38,8 @@
  * after a busy-wait. */
 #define TIMER_LATENCY 260
 #define BUSY_WAIT_LATENCY 40
+/* Slots longer than this vary in length. */
+#define JITTER_MIN_CYCLES 2500
 /* Until the interrupt checks again whether the radio is busy. */
 #define RADIO_RETRY_CYCLES 500
 
@@ -55,13 +61,15 @@ static uint32_t pins[PINS] = {
 };
 
 #define MAX_SLOTS (GROUPS * BITS)
+/* Marks a slot that is only shown in every other frame. */
+#define ALTERNATES 0x80
 
-/* A slot is the time in which one group shows one bit. A frame lists the slots
- * that light anything, in the order in which they are shown. */
+/* A slot is the time in which one group shows the same LEDs. A frame lists the slots
+ * in the order in which they are shown. */
 struct frame {
 	uint32_t low[MAX_SLOTS];	/* the pins that are low */
-	uint8_t lit[MAX_SLOTS];		/* and their number */
-	uint8_t position[MAX_SLOTS];	/* group * BITS + bit */
+	uint16_t cycles[MAX_SLOTS];
+	uint8_t group[MAX_SLOTS];	/* may have ALTERNATES */
 	uint8_t slots;
 };
 
@@ -97,47 +105,139 @@ static void light(uint32_t high, uint32_t low)
 	R32_PB_DIR |= b;
 }
 
+/* LEDs of a group that are lit together. */
+struct lit {
+	uint32_t low;
+	uint8_t count;
+	uint8_t level;
+};
+
+/* weight is the time for one LED, in multiples of bit 1. */
+__HIGH_CODE
+static void add_slot(struct frame *frame, int group, const struct lit *lit, uint32_t weight)
+{
+	frame->low[frame->slots] = lit->low;
+	frame->cycles[frame->slots] = (uint16_t)((lit->count + SHARED_LOAD) * UNIT_CYCLES * weight);
+	frame->group[frame->slots] = (uint8_t)group;
+	frame->slots++;
+}
+
+/* One slot for each level. An LED is also lit in the slots of all lower levels. */
+__HIGH_CODE
+static void add_levels(struct frame *frame, int group, const uint8_t brightness[PINS])
+{
+	struct lit levels[BITS - 1];	/* ascending */
+	int count = 0;
+
+	for (int pin = 0; pin < PINS; pin++) {
+		uint8_t level = brightness[pin] >> 1;
+		int at = count;
+
+		if (!level)
+			continue;
+		while (at > 0 && levels[at - 1].level >= level)
+			at--;
+		if (at == count || levels[at].level != level) {
+			for (int i = count++; i > at; i--)
+				levels[i] = levels[i - 1];
+			levels[at] = (struct lit){ .level = level };
+		}
+		levels[at].low |= pins[pin];
+		levels[at].count++;
+	}
+	for (int i = count - 2; i >= 0; i--) {
+		levels[i].low |= levels[i + 1].low;
+		levels[i].count += levels[i + 1].count;
+	}
+	for (int i = 0; i < count; i++)
+		add_slot(frame, group, &levels[i], levels[i].level - (i ? levels[i - 1].level : 0u));
+}
+
+/* One slot for each bit from bit 1. */
+__HIGH_CODE
+static void add_bits(struct frame *frame, int group, const uint8_t brightness[PINS])
+{
+	struct lit bits[BITS - 1] = { 0 };
+
+	for (int pin = 0; pin < PINS; pin++) {
+		struct lit *lit = bits;
+
+		for (uint32_t left = brightness[pin] >> 1; left; left >>= 1, lit++) {
+			if (left & 1) {
+				lit->low |= pins[pin];
+				lit->count++;
+			}
+		}
+	}
+	for (int bit = 0; bit < BITS - 1; bit++) {
+		if (bits[bit].count)
+			add_slot(frame, group, &bits[bit], 1u << bit);
+	}
+}
+
 /* From the top, the LEDs of a group alternate between its two columns. */
 __HIGH_CODE
-static void add_group(struct frame *frame, int group, const uint8_t levels[][LED_ROWS],
+static void add_group(struct frame *frame, int group, const uint8_t picture[][LED_ROWS],
 		      uint32_t scale)
 {
-	uint32_t low[BITS] = { 0 };
-	uint8_t lit[BITS] = { 0 };
+	uint8_t brightness[PINS] = { 0 };
+	struct lit lowest = { 0 };
+	uint32_t seen[(1 << BITS) / 2 / 32] = { 0 };
+	uint32_t used = 0;
+	int surplus = 0;	/* of levels over bits */
 
 	for (int led = 0; led < PINS - 1; led++) {
 		/* The board swaps the top LEDs of the first two columns. */
 		int side = (led & 1) ^ (group == 0 && led < 2);
-		uint32_t level = levels[group * 2 + side][led / 2];
+		uint32_t level = picture[group * 2 + side][led / 2];
+		int pin = led < group ? led : led + 1;
+		uint32_t amount;
+
+		if (!level)
+			continue;
 		/* Squared, as the eye sees about the square root of the light.
 		 * sim/src/lib.rs calculates the same. */
-		uint32_t brightness = (level * level * scale + 0x800000) >> 24;
-		uint32_t pin = pins[led < group ? led : led + 1];
-
-		for (int bit = 0; brightness; bit++, brightness >>= 1) {
-			if (brightness & 1) {
-				low[bit] |= pin;
-				lit[bit]++;
-			}
+		amount = (level * level * scale + 0x800000) >> 24;
+		brightness[pin] = (uint8_t)amount;
+		if (amount & 1) {
+			lowest.low |= pins[pin];
+			lowest.count++;
 		}
-	}
-	for (int bit = 0; bit < BITS; bit++) {
-		if (lit[bit]) {
-			frame->low[frame->slots] = low[bit];
-			frame->lit[frame->slots] = lit[bit];
-			frame->position[frame->slots] = (uint8_t)(group * BITS + bit);
-			frame->slots++;
+		amount >>= 1;
+		if (amount && !(seen[amount / 32] >> amount % 32 & 1)) {
+			seen[amount / 32] |= 1u << amount % 32;
+			surplus++;
 		}
+		used |= amount;
 	}
+	if (lowest.count)
+		add_slot(frame, group | ALTERNATES, &lowest, 1);
+	for (; used; used >>= 1)
+		surplus -= used & 1;
+	if (surplus <= 0)
+		add_levels(frame, group, brightness);
+	else
+		add_bits(frame, group, brightness);
 }
 
 __HIGH_CODE
 void leds_show(const uint8_t levels[LED_COLS][LED_ROWS], uint8_t max)
 {
+	static uint8_t last[LED_COLS][LED_ROWS], last_max;
 	uint32_t scale = (uint32_t)max * max;
+	bool is_new = max != last_max;
 	struct frame *frame;
 
 	if (pending)
+		return;
+	last_max = max;
+	for (int col = 0; col < LED_COLS; col++) {
+		for (int row = 0; row < LED_ROWS; row++) {
+			is_new |= levels[col][row] != last[col][row];
+			last[col][row] = levels[col][row];
+		}
+	}
+	if (!is_new)
 		return;
 	frame = &frames[!shown];
 	frame->slots = 0;
@@ -170,11 +270,11 @@ static struct {
 /* How long the current frame has taken so far. */
 static uint32_t frame_cycles;
 
-/* Bit 0 is due in every other frame, alternating between neighbouring groups. */
+/* Neighbouring groups alternate in different frames. */
 __HIGH_CODE
-static bool is_due(unsigned position, uint32_t round)
+static bool is_due(unsigned group, uint32_t round)
 {
-	return position % BITS || (round + position / BITS) % 2;
+	return !(group & ALTERNATES) || (round + group) % 2;
 }
 
 /* Prepares the next slot, or a dark one to fill up a short frame. */
@@ -184,9 +284,8 @@ static void prepare_next(void)
 	static uint8_t slot;
 	static uint32_t round;
 	const struct frame *frame = &frames[shown];
-	unsigned bit;
 
-	while (slot < frame->slots && !is_due(frame->position[slot], round))
+	while (slot < frame->slots && !is_due(frame->group[slot], round))
 		slot++;
 	if (slot == frame->slots) {
 		uint32_t rest = 0;
@@ -203,19 +302,18 @@ static void prepare_next(void)
 		}
 		/* If the first slot is not due, a dark one goes first, and the next
 		 * call looks for one that is. */
-		if (rest || !frame->slots || !is_due(frame->position[0], round)) {
+		if (rest || !frame->slots || !is_due(frame->group[0], round)) {
 			next.high = 0;
 			next.low = 0;
 			next.cycles = rest + BUSY_WAIT_CYCLES + jitter();
 			return;
 		}
 	}
-	bit = frame->position[slot] % BITS;
-	next.high = pins[frame->position[slot] / BITS];
+	next.high = pins[frame->group[slot] & ~ALTERNATES];
 	next.low = frame->low[slot];
-	next.cycles = (uint32_t)(frame->lit[slot] + SHARED_LOAD) * UNIT_CYCLES << (bit ? bit - 1 : 0);
+	next.cycles = frame->cycles[slot];
 	/* Centred on zero, to keep the brightness. */
-	if (bit == BITS - 1)
+	if (next.cycles > JITTER_MIN_CYCLES)
 		next.cycles += jitter() - 128;
 	frame_cycles += next.cycles;
 	slot++;
@@ -232,6 +330,8 @@ __INTERRUPT
 __HIGH_CODE
 void TMR0_IRQHandler(void)
 {
+	bool is_short;
+
 	R8_TMR0_INT_FLAG = TMR0_3_IT_CYC_END;
 	/* The timer is already counting again and must not reach its old end before
 	 * the right one is known. */
@@ -247,19 +347,20 @@ void TMR0_IRQHandler(void)
 		return;
 	}
 	light(next.high, next.low);
-	if (next.cycles > BUSY_WAIT_CYCLES) {
-		set_timer(next.cycles - TIMER_LATENCY);
-		prepare_next();
-	} else {
+	is_short = next.cycles <= BUSY_WAIT_CYCLES;
+	if (is_short) {
 		uint32_t began_at = (uint32_t)SysTick->CNT;
 
 		while ((uint32_t)SysTick->CNT - began_at + BUSY_WAIT_LATENCY < next.cycles)
 			;
 		release();
-		prepare_next();
-		/* Stays dark for a while, so that radio and USB interrupts can run. */
-		set_timer(BUSY_WAIT_CYCLES);
+	} else {
+		set_timer(next.cycles - TIMER_LATENCY);
 	}
+	prepare_next();
+	/* Stays dark for a while, so that radio and USB interrupts can run. */
+	if (is_short)
+		set_timer(BUSY_WAIT_CYCLES);
 }
 
 void leds_pause(void)
