@@ -43,18 +43,14 @@ pub struct Badge {
     uploads: Uploads,
     /// The formula that `Command::Try` sends in pieces.
     formula: [u8; MAX_SOURCE_BYTES],
-    stream: Stream,
+    /// The frame that `Command::Show` sends in pieces, and when it was complete.
+    sent_frame: [u8; FRAME_BYTES],
+    sent_frame_at: Option<u32>,
     message: Message,
     brightness_changed_at: Option<u32>,
     inputs: [i32; INPUTS],
     /// When the inputs came and for how many milliseconds they count.
     inputs_since: Option<(u32, u32)>,
-}
-
-/// The frame that `Command::Show` sends in pieces.
-struct Stream {
-    frame: [u8; FRAME_BYTES],
-    shown_at: Option<u32>,
 }
 
 impl Badge {
@@ -80,7 +76,8 @@ impl Badge {
             is_from_more: false,
             uploads: Uploads::new(),
             formula: [0; MAX_SOURCE_BYTES],
-            stream: Stream { frame: [0; FRAME_BYTES], shown_at: None },
+            sent_frame: [0; FRAME_BYTES],
+            sent_frame_at: None,
             message: Message::new(),
             brightness_changed_at: None,
             inputs: [0; INPUTS],
@@ -130,7 +127,7 @@ impl Badge {
     /// longer, it switches the badge off. The side button changes the brightness. A
     /// short press belongs to the app.
     pub fn press(&mut self, platform: &mut dyn Platform, button: Button) {
-        self.stream.shown_at = None;
+        self.sent_frame_at = None;
         let had_message = self.message.end();
         self.brightness_changed_at = None;
         self.pressed_at = self.now;
@@ -270,7 +267,7 @@ impl Badge {
             Command::Commit => {
                 let crc = u32::from_le_bytes(bytes_at(body, 0)?);
                 let object = self.uploads.commit(platform, link, crc)?;
-                self.stream.shown_at = None;
+                self.sent_frame_at = None;
                 // The number may now stand for another pattern.
                 if object == Object::Patterns
                     && (FIRST_PATTERN..ALL_IN_TURN).contains(&self.settings.start_scene)
@@ -298,10 +295,10 @@ impl Badge {
             Command::Show => {
                 let (&offset, part) = body.split_first()?;
                 let start = usize::from(offset);
-                self.stream.frame.get_mut(start..start + part.len())?.copy_from_slice(part);
+                self.sent_frame.get_mut(start..start + part.len())?.copy_from_slice(part);
                 if start + part.len() == FRAME_BYTES {
-                    self.stream.shown_at = Some(self.now);
-                    self.canvas.unpack(&self.stream.frame);
+                    self.sent_frame_at = Some(self.now);
+                    self.canvas.unpack(&self.sent_frame);
                 }
             }
         }
@@ -318,6 +315,8 @@ impl Badge {
 
     /// Takes the next piece of a formula and shows the formula as far as it has
     /// come. An empty first piece goes back to the name.
+    // Not inlined: its pattern would take up stack in `request` during a press.
+    #[inline(never)]
     fn try_formula(&mut self, body: &[u8], response: &mut Response) -> Option<()> {
         let (&start, text) = body.split_first()?;
         let start = usize::from(start);
@@ -345,8 +344,8 @@ impl Badge {
     }
 
     fn draw(&mut self, platform: &mut dyn Platform) {
-        self.stream.shown_at.take_if(|at| self.now.wrapping_sub(*at) > STREAM_MILLIS);
-        if self.stream.shown_at.is_some() {
+        self.sent_frame_at.take_if(|at| self.now.wrapping_sub(*at) > STREAM_MILLIS);
+        if self.sent_frame_at.is_some() {
             // The canvas keeps the frame while the pieces of the next one arrive.
             return;
         }

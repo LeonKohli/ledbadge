@@ -80,6 +80,15 @@ impl Scene {
     }
 }
 
+/// `Scene::uses_name` of a scene that is not loaded.
+pub fn uses_name(platform: &dyn Platform, number: u8) -> bool {
+    match number {
+        FIRST_PATTERN..ALL_IN_TURN => stored_patterns::uses_name(platform, number - FIRST_PATTERN),
+        FIRST_EFFECT..=LAST_EFFECT => Effect::new(number - FIRST_EFFECT).uses_name(),
+        _ => false,
+    }
+}
+
 /// Whether there is something to show.
 // Not inlined: a scene would take up stack in its caller.
 #[inline(never)]

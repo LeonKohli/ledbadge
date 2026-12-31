@@ -154,7 +154,8 @@ SECTIONS
 	       hot_sent < hot_end,
 	       "a function that belongs in the RAM was not found, see .highcode")
 
-	/* The main loop takes 5.3K of the stack, most of it for the Badge. Drawing needs
-	 * up to 2.3K more, and the interrupts 1.7K while a phone pairs. */
-	ASSERT(_eusrstack - _end >= 9K + 512, "too little RAM is left for the stack")
+	/* The main loop takes 5.4K of the stack, most of it for the Badge. A press that
+	 * comes as a request needs up to 2.8K more, and the interrupts 1.5K while a phone
+	 * pairs. */
+	ASSERT(_eusrstack - _end >= 10K, "too little RAM is left for the stack")
 }

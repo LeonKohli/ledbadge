@@ -82,7 +82,7 @@ impl Slideshow {
 
 /// Skips the scenes made of the name. They have their place on the screen with the name.
 fn without_name(platform: &dyn Platform, mut number: u8) -> u8 {
-    while Scene::load(platform, number).uses_name() {
+    while scene::uses_name(platform, number) {
         number = scene::next_turn(platform, number);
     }
     number

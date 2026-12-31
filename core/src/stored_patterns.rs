@@ -20,6 +20,14 @@ pub fn load(platform: &dyn Platform, index: u8, pattern: &mut Pattern) {
     let _ = pattern.parse(line.as_ref().and_then(Line::text).unwrap_or(""));
 }
 
+/// Whether the pattern in line `index` is made of the name.
+// Not inlined: its line would take up stack while its caller reads the next one.
+#[inline(never)]
+pub fn uses_name(platform: &dyn Platform, index: u8) -> bool {
+    let line = lines(platform).nth(usize::from(index));
+    line.as_ref().and_then(Line::text).is_some_and(pattern::uses_name)
+}
+
 struct Line {
     bytes: [u8; MAX_SOURCE_BYTES],
     /// More than fits if the line is too long.

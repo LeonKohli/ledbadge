@@ -172,8 +172,17 @@ pub fn title(line: &str) -> (Option<&str>, usize) {
 /// Whether the formula in a line is an app. It only looks at the words,
 /// because parsing takes too much stack while the user presses a button.
 pub fn is_app(line: &str) -> bool {
+    has_word(line, &APP_WORDS)
+}
+
+/// Whether the formula in a line is made of the name. It only looks at the words too.
+pub fn uses_name(line: &str) -> bool {
+    has_word(line, &["name"])
+}
+
+fn has_word(line: &str, words: &[&str]) -> bool {
     let formula = line.get(title(line).1..).unwrap_or("");
-    formula.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| APP_WORDS.contains(&word))
+    formula.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| words.contains(&word))
 }
 
 impl Pattern {
