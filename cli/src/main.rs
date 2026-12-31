@@ -22,6 +22,9 @@ badge press BUTTON       0 top, 1 top long, 2 side, 3 side long, 4 off
 badge screen             print what the badge shows
 badge stream FRAMES      send test frames and measure the frame rate";
 
+/// How long to wait while another `badge` uses the port.
+const BUSY: Duration = Duration::from_secs(2);
+
 /// The ids in firmware/board/usb.c.
 const USB_IDS: (u16, u16) = (0x0416, 0x5020);
 
@@ -38,8 +41,17 @@ impl Badge {
                 && matches!(&port.port_type, SerialPortType::UsbPort(usb) if (usb.vid, usb.pid) == USB_IDS)
         };
         let info = serialport::available_ports()?.into_iter().find(is_badge).ok_or("no badge on USB")?;
-        let port = serialport::new(info.port_name, 115_200).timeout(Duration::from_millis(100)).open()?;
-        Ok(Self { port, number: 0 })
+        let port = serialport::new(info.port_name, 115_200).timeout(Duration::from_millis(100));
+        let deadline = Instant::now() + BUSY;
+        loop {
+            match port.clone().open() {
+                Ok(port) => return Ok(Self { port, number: 0 }),
+                Err(error) if Instant::now() > deadline => {
+                    return Err(format!("cannot open the badge, does the web app use it? {error}").into());
+                }
+                Err(_) => thread::sleep(Duration::from_millis(10)),
+            }
+        }
     }
 
     /// Sends a request and returns the status and body of its answer.
@@ -125,17 +137,6 @@ impl Badge {
         }
     }
 
-    fn input(&mut self, seconds: u8) -> Result<()> {
-        for line in std::io::stdin().lines() {
-            let mut body = vec![seconds];
-            for number in line?.split_whitespace().take(INPUTS) {
-                body.extend(((number.parse::<f64>()? * 65_536.0) as i32).to_le_bytes());
-            }
-            self.request(Command::Input, &body)?;
-        }
-        Ok(())
-    }
-
     fn print_screen(&mut self) -> Result<()> {
         let mut frame = Vec::new();
         while frame.len() < FRAME_BYTES {
@@ -165,6 +166,18 @@ impl Badge {
         println!("{:.0} frames per second", frames as f32 / started.elapsed().as_secs_f32());
         Ok(())
     }
+}
+
+/// Opens the port for each line, so that other commands get their turn in between.
+fn input(seconds: u8) -> Result<()> {
+    for line in std::io::stdin().lines() {
+        let mut body = vec![seconds];
+        for number in line?.split_whitespace().take(INPUTS) {
+            body.extend(((number.parse::<f64>()? * 65_536.0) as i32).to_le_bytes());
+        }
+        Badge::open()?.request(Command::Input, &body)?;
+    }
+    Ok(())
 }
 
 fn wait_for_restart() -> Result<Badge> {
@@ -203,7 +216,7 @@ fn main() -> Result<ExitCode> {
             println!("{}", wait_for_restart()?.status()?);
         }
         ["try", formula] => Badge::open()?.try_formula(formula)?,
-        ["input", seconds] => Badge::open()?.input(seconds.parse()?)?,
+        ["input", seconds] => input(seconds.parse()?)?,
         ["say", text] => {
             Badge::open()?.request(Command::Say, text.as_bytes())?;
         }
