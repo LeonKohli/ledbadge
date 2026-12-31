@@ -311,9 +311,8 @@ impl Device {
     }
 }
 
-#[unsafe(no_mangle)]
-#[unsafe(link_section = ".highcode.USB_IRQHandler")]
-extern "riscv-interrupt-m" fn USB_IRQHandler() {
+#[unsafe(link_section = ".highcode.on_usb")]
+pub extern "riscv-interrupt-m" fn on_usb() {
     let flags = FLAGS.read();
     wake();
     // SAFETY: the main loop only uses it while this interrupt is off.

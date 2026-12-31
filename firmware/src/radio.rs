@@ -187,9 +187,8 @@ pub fn with<T>(work: impl FnOnce(&mut Ble, &mut Hardware) -> T) -> T {
     result
 }
 
-#[unsafe(no_mangle)]
-#[unsafe(link_section = ".highcode.LLE_IRQHandler")]
-extern "riscv-interrupt-m" fn LLE_IRQHandler() {
+#[unsafe(link_section = ".highcode.on_radio")]
+pub extern "riscv-interrupt-m" fn on_radio() {
     let now = now();
     let status = LL_STATUS.read() & LL_INTERRUPTS.read();
     // SAFETY: the interrupt cannot come while `with` holds a reference, and it does not interrupt

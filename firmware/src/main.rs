@@ -23,6 +23,7 @@ mod flash;
 mod leds;
 mod power;
 mod radio;
+mod startup;
 mod usb;
 
 use badge_core::Badge;
@@ -30,8 +31,6 @@ use board::Board;
 
 const FRAME_MILLIS: u32 = 20;
 
-#[expect(unsafe_code, reason = "the startup code calls it by this name")]
-#[unsafe(no_mangle)]
 extern "C" fn main() -> ! {
     let mut board = Board::start();
     let mut badge = Badge::new(&mut board);

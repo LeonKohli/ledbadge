@@ -27,7 +27,6 @@ SECTIONS
         . = ALIGN(4);
         PROVIDE(_highcode_vma_start = .);
         *(.vector);
-		KEEP(*(SORT_NONE(.vector_handler)))
         *(.highcode);
         *(.highcode.*);
         /* The flash is far slower than the processor, so what runs for every
@@ -96,7 +95,6 @@ SECTIONS
 	.text :
 	{
 		. = ALIGN(4);
-		KEEP(*(SORT_NONE(.handle_reset)))
 		*(.text)
 		*(.text.*)
 		*(.rodata)

@@ -355,9 +355,8 @@ fn set_timer(cycles: u32) {
     TIMER_END.write(TIMER_COUNT.read().wrapping_add(cycles));
 }
 
-#[unsafe(no_mangle)]
-#[unsafe(link_section = ".highcode.TMR0_IRQHandler")]
-extern "riscv-interrupt-m" fn TMR0_IRQHandler() {
+#[unsafe(link_section = ".highcode.on_timer")]
+pub extern "riscv-interrupt-m" fn on_timer() {
     TIMER_FLAGS.write(IS_OVER);
     // The timer is already counting again and must not reach its old end before the right one is
     // known.

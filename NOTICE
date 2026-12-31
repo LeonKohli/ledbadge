@@ -9,9 +9,9 @@ https://github.com/fossasia/badgemagic-firmware (Apache-2.0), all modified:
   https://github.com/Timon-sys/badgemagic-toolkit (Apache-2.0)
 
 This product includes startup code from https://github.com/openwch/ch583
-(Apache-2.0), Copyright (c) 2021 Nanjing Qinheng Microelectronics Co., Ltd., in
-firmware/wch: startup_CH583.S, modified, from commit a331b66. The drivers in
-firmware/src are written after those from the same commit, and
+(Apache-2.0), Copyright (c) 2021 Nanjing Qinheng Microelectronics Co., Ltd.:
+firmware/src/startup.rs is startup_CH583.S from commit a331b66, translated to
+Rust. The drivers in firmware/src are written after those from the same commit, and
 firmware/src/flash/controller.rs after the binary library libISP583.a as of
 2022-01-08. The source files of WCH state: "This software (modified or not) and
 binary are used for microcontroller manufactured by Nanjing Qinheng

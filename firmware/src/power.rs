@@ -139,9 +139,8 @@ pub fn restart() -> ! {
 }
 
 /// The processor jumps here after an illegal instruction, which is also what a panic becomes.
-#[unsafe(no_mangle)]
-#[unsafe(link_section = ".highcode.HardFault_Handler")]
-extern "C" fn HardFault_Handler() -> ! {
+#[unsafe(link_section = ".highcode.restart_after_fault")]
+pub extern "C" fn restart_after_fault() -> ! {
     restart()
 }
 
@@ -215,8 +214,7 @@ fn shut_down() -> ! {
 }
 
 /// Ends the sleep in `shut_down`. All that is left to do is to clear the flag.
-#[unsafe(no_mangle)]
-#[unsafe(link_section = ".highcode.GPIOA_IRQHandler")]
-extern "riscv-interrupt-m" fn GPIOA_IRQHandler() {
+#[unsafe(link_section = ".highcode.on_wake_pin")]
+pub extern "riscv-interrupt-m" fn on_wake_pin() {
     chip::clear_port_interrupt(PIN_TOP | PIN_CHARGING);
 }

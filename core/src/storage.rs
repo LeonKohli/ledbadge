@@ -38,7 +38,7 @@ const HEADER: u32 = 8;
 const MAGIC: u32 = 0x3043_3430;
 const FIRMWARE_MARK: [u8; 4] = *b"LEDB";
 /// The first instruction of a firmware, `FIRMWARE_MARK` and the length of the
-/// image, see `firmware/wch/startup_CH583.S`.
+/// image, see `firmware/src/startup.rs`.
 pub const FIRMWARE_HEAD: usize = 12;
 
 /// Whether an image of `len` bytes that starts with `head` is a whole firmware for
