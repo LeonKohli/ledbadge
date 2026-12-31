@@ -18,6 +18,7 @@ mod motion;
 mod name_pages;
 mod pattern;
 mod platform;
+mod power;
 pub mod protocol;
 mod scene;
 mod settings;

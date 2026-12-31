@@ -2,7 +2,8 @@ use crate::apps::{Context, ENTRIES, Press, Screen, Text, draw_steps};
 use crate::canvas::{Canvas, FRAME_BYTES, FULL, Levels, WIDTH};
 use crate::message::Message;
 use crate::pattern::{Error, INPUTS, MAX_SOURCE_BYTES, Pattern};
-use crate::platform::{Battery, Beacon, Button, Link, Platform, RadioMode};
+use crate::platform::{Beacon, Button, Link, Platform, RadioMode};
+use crate::power::Power;
 use crate::protocol::{self, CHUNK, Command, Response, Status};
 use crate::scene::{self, ALL_IN_TURN, FIRST_PATTERN, NOTHING};
 use crate::settings::Settings;
@@ -14,22 +15,12 @@ use crate::uploads::Uploads;
 const SAVE_DELAY_MILLIS: u32 = 3000;
 /// The real-time clock counts days in 14 bits.
 const CLOCK_END_MILLIS: u64 = (1 << 14) * 86_400_000;
-const BATTERY_INTERVAL_MILLIS: u32 = 10_000;
-/// Below `EMPTY` the cell would be damaged, below `NO_CELL` there is none.
-const EMPTY_MILLIVOLTS: u16 = 3300;
-const NO_CELL_MILLIVOLTS: u16 = 2500;
-/// About a tenth of the charge is left.
-const LOW_MILLIVOLTS: u16 = 3670;
-/// With less, the power could fail while a new firmware replaces the old one.
-const INSTALL_MILLIVOLTS: u16 = 3600;
 /// The menu closes when nobody uses it, because a jacket can open it.
 const MENU_MILLIS: u32 = 15_000;
 /// How long a streamed frame stays on the display if no other follows.
 const STREAM_MILLIS: u32 = 1000;
 /// How long the display shows the brightness after the side button has changed it.
 const BRIGHTNESS_MILLIS: u32 = 1000;
-/// A low battery limits the brightness to this.
-const LOW_BATTERY_BRIGHTNESS: u8 = 75;
 
 /// The whole badge. Whoever runs it calls `tick` for every frame and passes on
 /// each button press, packet and radio event.
@@ -43,12 +34,7 @@ pub struct Badge {
     /// The settings at the last frame.
     last_settings: Settings,
     settings_changed_at: u32,
-    battery: Battery,
-    battery_read_at: Option<u32>,
-    empty_readings: u8,
-    /// Stays true until the badge is charged, as the voltage rises again when the
-    /// display gets darker.
-    is_battery_low: bool,
+    power: Power,
     radio: RadioMode,
     is_phone_connected: bool,
     menu_places: [usize; 2],
@@ -87,10 +73,7 @@ impl Badge {
             saved_settings: settings,
             last_settings: settings,
             settings_changed_at: 0,
-            battery: Battery::default(),
-            battery_read_at: None,
-            empty_readings: 0,
-            is_battery_low: false,
+            power: Power::default(),
             radio: RadioMode::Off,
             is_phone_connected: false,
             menu_places: [0; 2],
@@ -113,7 +96,9 @@ impl Badge {
             self.save_settings(platform);
             platform.install_firmware(len);
         }
-        self.check_battery(platform);
+        if let Some(screen) = self.power.check(platform, now) {
+            self.show(screen);
+        }
         if self.screen.is_menu() && now.wrapping_sub(self.pressed_at) > MENU_MILLIS {
             self.show(Screen::start(self.settings.start_scene));
         }
@@ -136,8 +121,7 @@ impl Badge {
             platform.power_off();
         }
         self.draw(platform);
-        let limit = if self.is_battery_low { LOW_BATTERY_BRIGHTNESS } else { u8::MAX };
-        let brightness = self.settings.brightness().min(limit);
+        let brightness = self.settings.brightness().min(self.power.brightness_limit());
         (&self.canvas.columns, brightness)
     }
 
@@ -274,7 +258,7 @@ impl Badge {
             }
             Command::Begin => {
                 let object = Object::from_id(*body.first()?)?;
-                if object == Object::Firmware && self.is_battery_below(INSTALL_MILLIVOLTS) {
+                if object == Object::Firmware && !self.power.can_install() {
                     return None;
                 }
                 return self.uploads.begin(platform, link, object, u32::from_le_bytes(bytes_at(body, 1)?));
@@ -328,8 +312,9 @@ impl Badge {
     }
 
     fn describe(&self, platform: &dyn Platform, response: &mut Response) {
-        response.push(&[protocol::VERSION, self.battery.percent(), u8::from(self.battery.charging)]);
-        response.push(&self.battery.millivolts.to_le_bytes());
+        let battery = self.power.battery;
+        response.push(&[protocol::VERSION, battery.percent(), u8::from(battery.charging)]);
+        response.push(&battery.millivolts.to_le_bytes());
         response.push(&[u8::from(platform.clock().is_some())]);
         response.push(platform.version().as_bytes());
     }
@@ -390,7 +375,7 @@ impl Badge {
             now: self.now,
             canvas: &mut self.canvas,
             settings: &mut self.settings,
-            battery: self.battery,
+            battery: self.power.battery,
             is_phone_connected: self.is_phone_connected,
             menu_places: &mut self.menu_places,
             inputs: &self.inputs,
@@ -414,32 +399,6 @@ impl Badge {
         if self.settings != self.saved_settings {
             self.settings.save(platform);
             self.saved_settings = self.settings;
-        }
-    }
-
-    fn is_battery_below(&self, millivolts: u16) -> bool {
-        !self.battery.charging && (NO_CELL_MILLIVOLTS..millivolts).contains(&self.battery.millivolts)
-    }
-
-    /// Saves power when the battery is low. When it is empty, shows the charge for a
-    /// moment and switches the badge off.
-    fn check_battery(&mut self, platform: &mut dyn Platform) {
-        if self.battery_read_at.is_some_and(|at| self.now.wrapping_sub(at) < BATTERY_INTERVAL_MILLIS) {
-            return;
-        }
-        self.battery_read_at = Some(self.now);
-        self.battery = platform.battery();
-        self.is_battery_low =
-            !self.battery.charging && (self.is_battery_low || self.is_battery_below(LOW_MILLIVOLTS));
-        self.empty_readings =
-            if self.is_battery_below(EMPTY_MILLIVOLTS) { self.empty_readings + 1 } else { 0 };
-        match self.empty_readings {
-            0 | 1 => {}
-            2 => self.screen = Screen::info(),
-            _ => {
-                self.empty_readings = 0;
-                self.screen = Screen::off();
-            }
         }
     }
 }
