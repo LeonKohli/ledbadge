@@ -1,4 +1,4 @@
-use crate::apps::{Context, ENTRIES, Press, Screen, Text, draw_steps};
+use crate::apps::{Context, Entry, Press, Screen, Text, draw_steps};
 use crate::canvas::{Canvas, FRAME_BYTES, FULL, Levels, WIDTH};
 use crate::message::Message;
 use crate::pattern::{Error, INPUTS, MAX_SOURCE_BYTES, Pattern};
@@ -208,9 +208,9 @@ impl Badge {
     pub fn request(&mut self, platform: &mut dyn Platform, link: Link, packet: &[u8]) -> Option<Response> {
         let request = protocol::parse(packet)?;
         let mut response = Response::new(request.sequence);
-        let status = match Command::from_id(request.command) {
-            None => Status::Unknown,
-            Some(command) => match self.execute(platform, link, command, request.body, &mut response) {
+        let status = match Command::try_from(request.command) {
+            Err(_) => Status::Unknown,
+            Ok(command) => match self.execute(platform, link, command, request.body, &mut response) {
                 Some(()) => Status::Ok,
                 None => Status::Invalid,
             },
@@ -237,7 +237,7 @@ impl Badge {
                 }
                 platform.set_clock(millis);
             }
-            Command::Press => self.press(platform, Button::from_id(*body.first()?)?),
+            Command::Press => self.press(platform, Button::try_from(*body.first()?).ok()?),
             Command::Screen => {
                 let offset = usize::from(u16::from_le_bytes(bytes_at(body, 0)?));
                 for i in (offset..FRAME_BYTES).take(CHUNK) {
@@ -283,13 +283,10 @@ impl Badge {
             }
             Command::Try => return self.try_formula(body, response),
             Command::Open => {
-                let entry = ENTRIES.get(usize::from(*body.first()?))?;
-                // The user did not come through the menu.
-                self.menu_places = [0; 2];
-                self.is_from_more = false;
+                let (_, open) = Entry::try_from(*body.first()?).ok()?.parts();
                 let (_, mut context) = self.split(platform);
-                let screen = (entry.open)(&mut context);
-                self.screen = screen;
+                let screen = open(&mut context);
+                self.show(screen);
             }
             Command::Input => {
                 let (&seconds, numbers) = body.split_first()?;

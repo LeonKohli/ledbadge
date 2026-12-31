@@ -3,14 +3,14 @@ use crate::canvas::{FULL, WIDTH};
 use crate::font;
 
 pub struct Menu {
-    entries: &'static [&'static Entry],
+    entries: &'static [Entry],
     /// Which of `Context::menu_places` belongs to this menu.
     level: usize,
 }
 
 impl Menu {
     /// The first entry must never be empty.
-    pub fn new(entries: &'static [&'static Entry], level: usize) -> Self {
+    pub fn new(entries: &'static [Entry], level: usize) -> Self {
         Self { entries, level }
     }
 }
@@ -19,7 +19,7 @@ impl App for Menu {
     fn draw(&mut self, context: &mut Context) {
         const DOT_DISTANCE: i32 = 4;
         let selected = context.menu_places[self.level];
-        let title = self.entries[selected].title;
+        let (title, _) = self.entries[selected].parts();
         // One that is too wide moves to its end and back, and rests at both.
         let hidden = (font::width(title) - WIDTH as i32).max(0);
         if hidden > 0 {
@@ -29,7 +29,7 @@ impl App for Menu {
         } else {
             context.canvas.text_centered(title, 0, FULL);
         }
-        let shown = |entry: &&Entry| !(entry.is_empty)(context.platform);
+        let shown = |entry: &Entry| !entry.is_empty(context.platform);
         let count = self.entries.iter().copied().filter(shown).count() as i32;
         let place = self.entries[..selected].iter().copied().filter(shown).count() as i32;
         let left = (WIDTH as i32 - (count * DOT_DISTANCE - 2)) / 2;
@@ -42,11 +42,12 @@ impl App for Menu {
     fn press(&mut self, context: &mut Context, press: Press) -> Option<Screen> {
         let mut selected = context.menu_places[self.level];
         if press == Press::Side {
-            return Some((self.entries[selected].open)(context));
+            let (_, open) = self.entries[selected].parts();
+            return Some(open(context));
         }
         loop {
             selected = (selected + 1) % self.entries.len();
-            if !(self.entries[selected].is_empty)(context.platform) {
+            if !self.entries[selected].is_empty(context.platform) {
                 break;
             }
         }

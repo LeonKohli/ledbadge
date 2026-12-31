@@ -1,7 +1,7 @@
 //! The apps, one file each.
 //!
 //! A new app needs a file here whose type implements `App`, a variant in
-//! `Screen` with its line in `Screen::app`, an entry in `ENTRIES`, and a place in
+//! `Screen` with its line in `Screen::app`, a variant in `Entry`, and a place in
 //! `MORE`. An app that needs the radio also has a line in `Screen::radio_mode`.
 
 mod clock;
@@ -89,55 +89,74 @@ pub enum Screen {
     Off(menu::Off),
 }
 
-/// An entry of a menu.
-pub struct Entry {
-    title: &'static str,
-    pub open: fn(&mut Context) -> Screen,
-    /// Whether there is nothing to open, so that the menu leaves it out.
-    is_empty: fn(&dyn Platform) -> bool,
+/// An entry of a menu. The numbers are part of the protocol, see `Command::Open`.
+#[derive(Clone, Copy, num_enum::TryFromPrimitive)]
+#[repr(u8)]
+pub enum Entry {
+    Name = 0,
+    Phone = 1,
+    Effects = 2,
+    Clock = 3,
+    Eyes = 4,
+    Snake = 5,
+    Radio = 6,
+    Battery = 7,
+    Apps = 8,
+    BadApple = 9,
+    Group = 10,
+    Off = 11,
+    More = 12,
+    Light = 13,
+    Film = 14,
 }
-
-impl Entry {
-    const fn new(title: &'static str, open: fn(&mut Context) -> Screen) -> Self {
-        Self { title, open, is_empty: |_| false }
-    }
-}
-
-/// `Command::Open` refers to an entry by its position here, so new ones go to the
-/// end. `MAIN` and `MORE` set the order on the display.
-pub static ENTRIES: [Entry; 15] = [
-    Entry::new("Name", |_| Screen::name()),
-    Entry::new("Phone", |_| Screen::Pair(pair::Pair::new())),
-    Entry::new("Effects", |c| Screen::Slideshow(slideshow::Slideshow::new(c.platform))),
-    Entry::new("Clock", |_| Screen::Clock(clock::Clock::new())),
-    Entry::new("Eyes", |_| Screen::Eyes(eyes::Eyes::new())),
-    Entry::new("Snake", |c| Screen::Snake(snake::Snake::new(c))),
-    Entry::new("Radio", |_| Screen::Scanner(scanner::Scanner::new())),
-    Entry::new("Battery", |_| Screen::info()),
-    Entry {
-        title: "Apps",
-        open: |c| Screen::Slideshow(slideshow::Slideshow::of_apps(c.platform)),
-        is_empty: |platform| stored_patterns::next(platform, NOTHING, true).is_none(),
-    },
-    Entry::new("Bad Apple", |_| Screen::scene(BAD_APPLE)),
-    Entry::new("Group", |c| Screen::Together(together::Together::new(c.now))),
-    Entry::new("Off", |_| Screen::off()),
-    Entry::new("More", |_| Screen::more()),
-    Entry::new("Light", |_| Screen::Light(light::Light)),
-    Entry { title: "Film", open: |_| Screen::scene(FILM), is_empty: |platform| !film::exists(platform) },
-];
 
 /// What is needed in a hurry comes first. "Off" comes last, so that nobody opens it by
 /// miscounting. Holding the top button is quicker.
-static MAIN: [&Entry; 8] = {
-    let [name, phone, effects, _, _, _, _, battery, _, bad_apple, _, off, more, light, _] = &ENTRIES;
-    [name, phone, light, effects, bad_apple, battery, more, off]
-};
+static MAIN: [Entry; 8] = [
+    Entry::Name,
+    Entry::Phone,
+    Entry::Light,
+    Entry::Effects,
+    Entry::BadApple,
+    Entry::Battery,
+    Entry::More,
+    Entry::Off,
+];
 
-static MORE: [&Entry; 7] = {
-    let [_, _, _, clock, eyes, snake, radio, _, apps, _, group, _, _, _, film] = &ENTRIES;
-    [clock, snake, eyes, film, radio, group, apps]
-};
+static MORE: [Entry; 7] =
+    [Entry::Clock, Entry::Snake, Entry::Eyes, Entry::Film, Entry::Radio, Entry::Group, Entry::Apps];
+
+impl Entry {
+    /// The title in the menu, and what opens the screen.
+    pub fn parts(self) -> (&'static str, fn(&mut Context) -> Screen) {
+        match self {
+            Self::Name => ("Name", |_| Screen::name()),
+            Self::Phone => ("Phone", |_| Screen::Pair(pair::Pair::new())),
+            Self::Effects => ("Effects", |c| Screen::Slideshow(slideshow::Slideshow::new(c.platform))),
+            Self::Clock => ("Clock", |_| Screen::Clock(clock::Clock::new())),
+            Self::Eyes => ("Eyes", |_| Screen::Eyes(eyes::Eyes::new())),
+            Self::Snake => ("Snake", |c| Screen::Snake(snake::Snake::new(c))),
+            Self::Radio => ("Radio", |_| Screen::Scanner(scanner::Scanner::new())),
+            Self::Battery => ("Battery", |_| Screen::info()),
+            Self::Apps => ("Apps", |c| Screen::Slideshow(slideshow::Slideshow::of_apps(c.platform))),
+            Self::BadApple => ("Bad Apple", |_| Screen::scene(BAD_APPLE)),
+            Self::Group => ("Group", |c| Screen::Together(together::Together::new(c.now))),
+            Self::Off => ("Off", |_| Screen::off()),
+            Self::More => ("More", |_| Screen::more()),
+            Self::Light => ("Light", |_| Screen::Light(light::Light)),
+            Self::Film => ("Film", |_| Screen::scene(FILM)),
+        }
+    }
+
+    /// Whether there is nothing to open, so that the menu leaves it out.
+    fn is_empty(self, platform: &dyn Platform) -> bool {
+        match self {
+            Self::Apps => stored_patterns::next(platform, NOTHING, true).is_none(),
+            Self::Film => !film::exists(platform),
+            _ => false,
+        }
+    }
+}
 
 impl Screen {
     pub fn name() -> Self {

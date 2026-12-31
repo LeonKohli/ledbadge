@@ -96,7 +96,7 @@ impl Board {
     }
 
     pub fn button(&mut self) -> Option<Button> {
-        Button::from_id(u8::try_from(c::board_button()).ok()?)
+        Button::try_from(u8::try_from(c::board_button()).ok()?).ok()
     }
 
     /// The next request. Requests over USB wait while the computer has not

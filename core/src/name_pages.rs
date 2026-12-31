@@ -14,13 +14,15 @@ use crate::storage::Object;
 const COLUMN_BYTES: usize = 6;
 const MAX_PAGES: u8 = 8;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, num_enum::FromPrimitive)]
+#[repr(u8)]
 pub enum TextEffect {
-    Still,
-    Scroll,
+    #[num_enum(default)]
+    Still = 0,
+    Scroll = 1,
     /// A bright band runs across the text, which is dimmed otherwise.
-    Shine,
-    Breathe,
+    Shine = 2,
+    Breathe = 3,
 }
 
 #[derive(Clone, Copy)]
@@ -50,17 +52,11 @@ pub fn page(platform: &dyn Platform, index: u8) -> Option<Page> {
         Object::Name.read(platform, 1 + u32::from(i) * 4, &mut entry);
         let width = u16::from_le_bytes([entry[0], entry[1]]);
         if i == index {
-            let effect = match entry[2] & 15 {
-                1 => TextEffect::Scroll,
-                2 => TextEffect::Shine,
-                3 => TextEffect::Breathe,
-                _ => TextEffect::Still,
-            };
             let is_complete = data + u32::from(width) * COLUMN_BYTES as u32 <= Object::Name.len(platform);
             return is_complete.then_some(Page {
                 width: i32::from(width),
-                effect,
-                entrance: Entrance::from_id(entry[2] >> 4),
+                effect: TextEffect::from(entry[2] & 15),
+                entrance: Entrance::from(entry[2] >> 4),
                 seconds: entry[3].max(1),
                 data,
             });

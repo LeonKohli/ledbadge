@@ -19,7 +19,7 @@ pub const FORMULA_TOO_LONG: u16 = u16::MAX;
 
 /// Numbers in brackets are sizes in bytes. Objects are numbered as in
 /// `storage::Object`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, num_enum::TryFromPrimitive)]
 #[repr(u8)]
 pub enum Command {
     /// Response: protocol version (1), battery percent (1), charging (1),
@@ -58,39 +58,13 @@ pub enum Command {
     /// Offset (1), data. A picture as `Screen` returns it. It appears with its
     /// last byte and stays for a second.
     Show = 12,
-    /// App (1), see `ENTRIES` in `apps/mod.rs`
+    /// App (1), see `Entry` in `apps/mod.rs`
     Open = 13,
     /// Seconds until they expire (1), up to 15 numbers in 65536ths (4 each).
     /// Formulas read them with `in(n)`. Those left out are 0.
     Input = 14,
     /// Text. Shows it once, then goes on with what was there. An empty one ends it.
     Say = 15,
-}
-
-impl Command {
-    pub fn from_id(id: u8) -> Option<Self> {
-        use Command::*;
-        [
-            Hello,
-            Scene,
-            SetTime,
-            Press,
-            Screen,
-            GetSettings,
-            SetSettings,
-            Read,
-            Begin,
-            Write,
-            Commit,
-            Try,
-            Show,
-            Open,
-            Input,
-            Say,
-        ]
-        .into_iter()
-        .find(|command| *command as u8 == id)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

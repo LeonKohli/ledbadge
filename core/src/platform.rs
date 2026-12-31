@@ -2,7 +2,7 @@
 
 /// A button press. The numbers are part of the protocol and of `board_button`
 /// in `firmware/board/board.h`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, num_enum::TryFromPrimitive)]
 #[repr(u8)]
 pub enum Button {
     Top = 0,
@@ -11,14 +11,6 @@ pub enum Button {
     SideLong = 3,
     /// The top button, held on after `TopLong`.
     Off = 4,
-}
-
-impl Button {
-    pub fn from_id(id: u8) -> Option<Self> {
-        [Self::Top, Self::TopLong, Self::Side, Self::SideLong, Self::Off]
-            .into_iter()
-            .find(|button| *button as u8 == id)
-    }
 }
 
 /// Where a request came from.

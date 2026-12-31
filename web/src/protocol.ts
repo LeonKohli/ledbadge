@@ -28,7 +28,7 @@ export const Status = { Ok: 0, Unknown: 1, Invalid: 2 } as const;
 export const Button = { Top: 0, TopLong: 1, Side: 2, SideLong: 3, Off: 4 } as const;
 export type Button = (typeof Button)[keyof typeof Button];
 
-/** Positions in `ENTRIES` in core/src/apps/mod.rs. */
+/** The numbers of `Entry` in core/src/apps/mod.rs. */
 export const MenuEntry = { Phone: 1, Clock: 3, Eyes: 4, Snake: 5 } as const;
 
 export const StoredObject = { Firmware: 0, Name: 1, Patterns: 2, Film: 3 } as const;

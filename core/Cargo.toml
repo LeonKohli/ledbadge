@@ -6,6 +6,9 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+num_enum = { version = "0.7", default-features = false }
+
 [dev-dependencies]
 badge-film = { path = "../film" }
 

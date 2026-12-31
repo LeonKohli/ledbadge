@@ -18,21 +18,24 @@ const MAX_TOTAL_LEAVE_DELAY: i32 = 150;
 /// How long a single letter takes to leave.
 const LETTER_LEAVE_MILLIS: i32 = 300;
 
-#[derive(Clone, Copy, PartialEq)]
+/// The numbers are part of the format of the name, see `name_pages.rs`.
+#[derive(Clone, Copy, PartialEq, num_enum::FromPrimitive)]
+#[repr(u8)]
 pub enum Entrance {
-    None,
+    #[num_enum(default)]
+    None = 0,
     /// From above, with a bounce.
-    Drop,
+    Drop = 1,
     /// From below, swinging into place.
-    Spring,
+    Spring = 2,
     /// Each letter turns around its middle like a card.
-    Flip,
+    Flip = 3,
     /// Large at first, as if it hit the panel.
-    Slam,
+    Slam = 4,
     /// Every pixel flies in on its own.
-    Swarm,
+    Swarm = 5,
     /// The pixels appear in random order.
-    Dissolve,
+    Dissolve = 6,
 }
 
 #[derive(Clone, Copy)]
@@ -74,19 +77,6 @@ fn square(x: i32) -> i32 {
 }
 
 impl Entrance {
-    pub fn from_id(id: u8) -> Self {
-        const ALL: [Entrance; 7] = [
-            Entrance::None,
-            Entrance::Drop,
-            Entrance::Spring,
-            Entrance::Flip,
-            Entrance::Slam,
-            Entrance::Swarm,
-            Entrance::Dissolve,
-        ];
-        ALL.get(usize::from(id)).copied().unwrap_or(Entrance::None)
-    }
-
     fn enter(self, millis: i32) -> Pose {
         const FALL: i32 = 260;
         const BOUNCE: i32 = 240;
