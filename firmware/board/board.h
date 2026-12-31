@@ -44,6 +44,8 @@ bool board_charging(void);
 int32_t board_button(void);
 /* Does not return. A button or USB power resets the chip. */
 void board_power_off(void);
+/* Copies an Overlay of core/src/platform.rs into the RAM, unless it is there. */
+void board_load(uint8_t overlay);
 void GPIOA_IRQHandler(void);
 
 /* None of these report errors. Whoever writes has to read it back, as Upload::commit

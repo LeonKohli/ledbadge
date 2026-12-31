@@ -33,22 +33,15 @@ SECTIONS
         *(.highcode);
         *(.highcode.*);
         /* The flash is far slower than the processor, so what runs for every
-         * pixel is in the RAM too. The patterns match mangled names: a module
+         * pixel is in the RAM too, here or as an overlay. The patterns match mangled names: a module
          * or function follows the length of its name. If one of them matches
          * nothing, for example after a rename, its ASSERT fails. */
         hot_math = .; *(.text.*badge_core4math*); ASSERT(. > hot_math, "nothing matches hot_math");
-        hot_pattern = .; *(.text.*badge_core7pattern3run*); ASSERT(. > hot_pattern, "nothing matches hot_pattern");
-        hot_letter = .; *(.text.*badge_core6motion*11draw_letter*); ASSERT(. > hot_letter, "nothing matches hot_letter");
-        hot_pixels = .; *(.text.*badge_core6motion*11draw_pixels*); ASSERT(. > hot_pixels, "nothing matches hot_pixels");
         hot_light = .; *(.text.*badge_core6canvas*9add_light*); ASSERT(. > hot_light, "nothing matches hot_light");
         hot_splat = .; *(.text.*badge_core6canvas*5splat*); ASSERT(. > hot_splat, "nothing matches hot_splat");
         hot_overlay = .; *(.text.*badge_core6canvas*18draw_name_in_front*); ASSERT(. > hot_overlay, "nothing matches hot_overlay");
         hot_sample = .; *(.text.*badge_core6canvas12sample_light*); ASSERT(. > hot_sample, "nothing matches hot_sample");
         hot_level = .; *(.text.*badge_core6canvas8level_of*); ASSERT(. > hot_level, "nothing matches hot_level");
-        hot_warp = .; *(.text.*badge_core6effect4warp*); ASSERT(. > hot_warp, "nothing matches hot_warp");
-        hot_react = .; *(.text.*badge_core6effect5react*); ASSERT(. > hot_react, "nothing matches hot_react");
-        hot_escape = .; *(.text.*badge_core6effect6escape*); ASSERT(. > hot_escape, "nothing matches hot_escape");
-        hot_heat = .; *(.text.*badge_core6effect7heat_at*); ASSERT(. > hot_heat, "nothing matches hot_heat");
         hot_unpack = .; *(.text.*badge_core6canvas6unpack*); ASSERT(. > hot_unpack, "nothing matches hot_unpack");
         /* The radio has only 150 us to answer a packet. */
         hot_link = .; *(.text.*badge_ble4linkNt*); ASSERT(. > hot_link, "nothing matches hot_link");
@@ -63,7 +56,31 @@ SECTIONS
 		. = ALIGN(4); 
         PROVIDE(_highcode_vma_end = .);
     } >RAM AT>FLASH
-     
+
+    /* Code that takes turns in the same RAM, see Overlay in core/src/platform.rs.
+     * Nothing but the function that loads an overlay may call into it, and never an
+     * interrupt. */
+    OVERLAY : NOCROSSREFS
+    {
+        .overlay_pattern { *(.text.*badge_core7pattern3run*); . = ALIGN(4); }
+        .overlay_entrance { *(.text.*badge_core6motion*11draw_letter* .text.*badge_core6motion*11draw_pixels*); . = ALIGN(4); }
+        .overlay_film { *(.text.*badge_core4film*4Film4draw* .text.*badge_core4film*4Film12next_picture* .text.*badge_core4film*5learn* .text.*badge_core4film*9next_byte*); . = ALIGN(4); }
+        .overlay_eyes { *(.text.*badge_core4apps4eyes*4Face4draw*); . = ALIGN(4); }
+        .overlay_letters { *(.text.*badge_core6effect7letters*); . = ALIGN(4); }
+        .overlay_simulations { *(.text.*badge_core6effect11simulations*); . = ALIGN(4); }
+        .overlay_shapes { *(.text.*badge_core6effect6shapes*); . = ALIGN(4); }
+        .overlay_fields { *(.text.*badge_core6effect6fields*); . = ALIGN(4); }
+    } >RAM AT>FLASH
+    overlay_ram = ADDR(.overlay_pattern);
+    ASSERT(SIZEOF(.overlay_pattern) > 0, "nothing matches overlay_pattern")
+    ASSERT(SIZEOF(.overlay_entrance) > 0, "nothing matches overlay_entrance")
+    ASSERT(SIZEOF(.overlay_film) > 0, "nothing matches overlay_film")
+    ASSERT(SIZEOF(.overlay_eyes) > 0, "nothing matches overlay_eyes")
+    ASSERT(SIZEOF(.overlay_letters) > 0, "nothing matches overlay_letters")
+    ASSERT(SIZEOF(.overlay_simulations) > 0, "nothing matches overlay_simulations")
+    ASSERT(SIZEOF(.overlay_shapes) > 0, "nothing matches overlay_shapes")
+    ASSERT(SIZEOF(.overlay_fields) > 0, "nothing matches overlay_fields")
+
 	.text :
 	{
 		. = ALIGN(4);
@@ -77,15 +94,20 @@ SECTIONS
 		*(.glue_7t)
 		*(.gnu.linkonce.t.*)
 		. = ALIGN(4);
+		overlays = .;
+		LONG(LOADADDR(.overlay_pattern))
+		LONG(LOADADDR(.overlay_entrance))
+		LONG(LOADADDR(.overlay_film))
+		LONG(LOADADDR(.overlay_eyes))
+		LONG(LOADADDR(.overlay_letters))
+		LONG(LOADADDR(.overlay_simulations))
+		LONG(LOADADDR(.overlay_shapes))
+		LONG(LOADADDR(.overlay_fields))
+		LONG(LOADADDR(.overlay_fields) + SIZEOF(.overlay_fields))
 	} >FLASH AT>FLASH 
 
 	PROVIDE( _etext = . );
 	PROVIDE( _eitcm = . );	
-
-	.dalign    : 
-	{
-		. = ORIGIN(RAM) + MAX(0x800 , SIZEOF(.highcode));
-	} >RAM AT>FLASH	
 
 	.dlalign :
 	{

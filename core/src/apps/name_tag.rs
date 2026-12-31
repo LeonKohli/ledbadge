@@ -4,6 +4,7 @@ use crate::font;
 use crate::math;
 use crate::motion::{ENTER_MILLIS, Entrance, LEAVE_MILLIS, Phase};
 use crate::name_pages::{self, Page, TextEffect};
+use crate::platform::Overlay;
 use crate::scene::{self, ALL_IN_TURN, NOTHING, Scene, TITLE_MILLIS, TURN_MILLIS};
 
 const SCROLL_MILLIS: u32 = 40;
@@ -32,7 +33,10 @@ impl NamePages {
         let left = left_edge(&page, elapsed);
         let picture = page.picture(context.platform, left);
         match phase(&page, elapsed) {
-            Some(phase) => page.entrance.draw(&picture, phase, context.canvas),
+            Some(phase) => {
+                context.platform.load(Overlay::Entrance);
+                page.entrance.draw(&picture, phase, context.canvas);
+            }
             None => context.canvas.columns = picture,
         }
         if matches!(page.effect, TextEffect::Shine | TextEffect::Breathe) {

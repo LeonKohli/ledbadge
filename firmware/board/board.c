@@ -328,6 +328,20 @@ static void sleep(void)
 	woken = false;
 }
 
+void board_load(uint8_t overlay)
+{
+	/* From the linker script: where each overlay lies in the flash, and the end. */
+	extern const uint8_t *const overlays[];
+	extern uint8_t overlay_ram[];
+	static uint8_t loaded = UINT8_MAX;
+
+	if (overlay == loaded)
+		return;
+	memcpy(overlay_ram, overlays[overlay], (size_t)(overlays[overlay + 1] - overlays[overlay]));
+	__asm__ volatile("fence.i");
+	loaded = overlay;
+}
+
 void board_poll(void)
 {
 	board_feed_watchdog();

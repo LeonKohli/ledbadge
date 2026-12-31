@@ -45,7 +45,9 @@
 #define ALL_A (GPIO_Pin_4 | GPIO_Pin_10 | GPIO_Pin_11 | GPIO_Pin_12 | GPIO_Pin_15)
 #define ALL_B 0x3CF3FFu
 
-/* Not const, because then it would be in flash, which is slow to read. */
+/* In the RAM, as the flash is slow to read. Without the section, the compiler treats
+ * what never changes as a constant. */
+__attribute__((section(".data.pins")))
 static uint32_t pins[PINS] = {
 	A(15), B(18), B(0),  B(7),  A(12), A(10), A(11), B(9),
 	B(8),  B(15), B(14), B(13), B(12), B(5),  A(4),  B(3),

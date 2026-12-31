@@ -65,9 +65,35 @@ impl Battery {
     }
 }
 
+/// Code that draws, of which only one part is needed at a time. The RAM of the chip has
+/// room for one, and from the flash it would run several times slower. The linker
+/// script lists what belongs to each, in this order.
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+pub enum Overlay {
+    /// `pattern::run`
+    Pattern,
+    /// `motion`
+    Entrance,
+    /// `film`
+    Film,
+    /// `apps::eyes`
+    Eyes,
+    /// `effect::letters`
+    Letters,
+    /// `effect::simulations`
+    Simulations,
+    /// `effect::shapes`
+    Shapes,
+    /// `effect::fields`
+    Fields,
+}
+
 /// What the badge needs from the hardware. The firmware, the simulator and the
 /// tests each implement it.
 pub trait Platform {
+    /// Must come before any call into the overlay, and replaces the one before.
+    fn load(&mut self, _overlay: Overlay) {}
     /// The firmware version, for the display and `Command::Hello`.
     fn version(&self) -> &str;
     fn flash_read(&self, address: u32, buffer: &mut [u8]);

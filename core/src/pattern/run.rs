@@ -178,30 +178,6 @@ fn neighbours(picture: &Levels, x: i32, y: i32) -> i32 {
 }
 
 impl Op {
-    /// How many values the operator takes from the stack. A jump leaves the
-    /// stack as it is, which counts as taking one and returning one.
-    pub(super) fn arguments(self) -> usize {
-        match self {
-            Op::Const(_) | Op::Var(_) => 0,
-            Op::Neg
-            | Op::Not
-            | Op::Invert
-            | Op::Sin
-            | Op::Cos
-            | Op::Abs
-            | Op::Floor
-            | Op::Sqrt
-            | Op::Random
-            | Op::Number
-            | Op::Input
-            | Op::JumpIfFalse(_)
-            | Op::JumpIfTrue(_)
-            | Op::JumpOverElse(_) => 1,
-            Op::Select => 3,
-            _ => 2,
-        }
-    }
-
     /// Applies the operator to each row of `a` and `b`, and leaves the results in
     /// `a`.
     fn apply(self, a: &mut [i32], b: &[i32; HEIGHT], sources: &Sources) {

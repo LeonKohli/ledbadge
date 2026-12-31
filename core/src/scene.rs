@@ -9,7 +9,7 @@ use crate::canvas::FULL;
 use crate::effect::{EFFECTS, Effect};
 use crate::film::{self, Film, Source};
 use crate::pattern::Pattern;
-use crate::platform::Platform;
+use crate::platform::{Overlay, Platform};
 use crate::stored_patterns;
 
 pub const NOTHING: u8 = 0;
@@ -70,9 +70,15 @@ impl Scene {
         canvas.name = canvas.columns;
         match self {
             Self::Nothing => return,
-            Self::Pattern(pattern) => pattern.draw(canvas, context.now, clock, context.inputs),
-            Self::Effect(effect) => effect.draw(canvas, context.now),
-            Self::Film(film) => film.draw(context.platform, canvas, context.now),
+            Self::Pattern(pattern) => {
+                context.platform.load(Overlay::Pattern);
+                pattern.draw(canvas, context.now, clock, context.inputs);
+            }
+            Self::Effect(effect) => effect.draw(context.platform, canvas, context.now),
+            Self::Film(film) => {
+                context.platform.load(Overlay::Film);
+                film.draw(context.platform, canvas, context.now);
+            }
         }
         if keeps_name && !self.uses_name() {
             context.canvas.draw_name_in_front();

@@ -4,7 +4,7 @@
 use crate::radio;
 use badge_ble::{BONDS_LEN, Ble, KeyPair, KeyResult, KeyTask, Mode};
 use badge_core::{
-    Battery, Beacon, Button, Levels, Link, Platform, RadioMode,
+    Battery, Beacon, Button, Levels, Link, Overlay, Platform, RadioMode,
     protocol::{PACKET, Stream},
     storage::{self, FLASH_SIZE, Object},
 };
@@ -26,6 +26,7 @@ mod c {
         pub safe fn board_charging() -> bool;
         pub safe fn board_button() -> i32;
         pub safe fn board_power_off();
+        pub safe fn board_load(overlay: u8);
         pub fn flash_install(from: u32, len: u32);
         pub fn flash_erase(address: u32);
         pub fn flash_write(address: u32, data: *const u8, len: u32);
@@ -168,6 +169,10 @@ fn calculate(task: &KeyTask) -> KeyResult {
 }
 
 impl Platform for Board {
+    fn load(&mut self, overlay: Overlay) {
+        c::board_load(overlay as u8);
+    }
+
     fn version(&self) -> &str {
         env!("CARGO_PKG_VERSION")
     }

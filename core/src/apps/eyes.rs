@@ -1,6 +1,7 @@
 use super::{App, Context, Press, Screen};
 use crate::canvas::{BRIGHT, Canvas, HEIGHT, WIDTH, scale_light};
 use crate::math::{self, ONE, fixed, mul};
+use crate::platform::Overlay;
 
 /// The shape of an eye, in pixels. Moods differ only in these numbers.
 #[derive(Clone, Copy)]
@@ -195,6 +196,7 @@ impl App for Eyes {
         const EYES: [(i32, i32); 2] = [(fixed(13.5), 1), (fixed(29.5), -1)];
         self.think(context);
         self.follow(context.now);
+        context.platform.load(Overlay::Eyes);
         for (middle, side) in EYES {
             // The eye on the side that they look to seems closer.
             let near = -side * self.look.0 / 8;

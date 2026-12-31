@@ -95,6 +95,34 @@ enum Op {
     Input,
 }
 
+impl Op {
+    /// How many values the operator takes from the stack. A jump leaves the
+    /// stack as it is, which counts as taking one and returning one.
+    // The parser and `run`, which is an `Overlay`, both need it.
+    #[inline(always)]
+    fn arguments(self) -> usize {
+        match self {
+            Op::Const(_) | Op::Var(_) => 0,
+            Op::Neg
+            | Op::Not
+            | Op::Invert
+            | Op::Sin
+            | Op::Cos
+            | Op::Abs
+            | Op::Floor
+            | Op::Sqrt
+            | Op::Random
+            | Op::Number
+            | Op::Input
+            | Op::JumpIfFalse(_)
+            | Op::JumpIfTrue(_)
+            | Op::JumpOverElse(_) => 1,
+            Op::Select => 3,
+            _ => 2,
+        }
+    }
+}
+
 const SIGNS: [(&str, Op); 3] = [("-", Op::Neg), ("!", Op::Not), ("~", Op::Invert)];
 
 /// The precedence of `a ? b : c`, below every operator.
