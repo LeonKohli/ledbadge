@@ -34,7 +34,8 @@ export function filmView(panel: Leds): HTMLElement {
   };
 
   const open = async (file: File | undefined): Promise<void> => {
-    if (!file) return;
+    // While one opens, another can still be dropped or pasted.
+    if (!file || openButton.disabled) return;
     openButton.disabled = true;
     openButton.textContent = "Opening";
     try {
