@@ -95,7 +95,7 @@ just web       # serve the web app on http://localhost:4040
 | [`core`](core) | everything the badge decides and draws, without hardware access |
 | [`film`](film) | encodes videos for the badge; `core` plays them |
 | [`ble`](ble) | a small Bluetooth Low Energy stack |
-| [`firmware`](firmware) | runs `core` and `ble` on the chip; the hardware layer is in C |
+| [`firmware`](firmware) | runs `core` and `ble` on the chip |
 | [`sim`](sim) | `core` and `film` as WebAssembly |
 | [`web`](web) | the browser app |
 | [`cli`](cli) | a command-line tool for USB |
@@ -110,9 +110,10 @@ preview. To publish a release, push a tag that matches the version in
 This project began as a fork of FOSSASIA's
 [badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware) and was
 then rewritten; the ASCII font, the linker script and the power-off sequence
-still come from there. The chip drivers come from
-[WCH](https://github.com/openwch/ch583) and include a flash library that exists
-only as a binary. [ch32fun](https://github.com/cnlohr/ch32fun) showed how to use
+still come from there. The startup
+code and a flash library that exists only as a binary come from
+[WCH](https://github.com/openwch/ch583), whose drivers were also the model for
+those in Rust. [ch32fun](https://github.com/cnlohr/ch32fun) showed how to use
 the radio and the AES unit, and [p256-m](https://github.com/mpg/p256-m) computes
 the elliptic curve for pairing. [tixy.land](https://tixy.land) inspired the
 formulas and [RoboEyes](https://github.com/FluxGarage/RoboEyes) the eyes.

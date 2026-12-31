@@ -12,7 +12,7 @@ default:
 
 # run every check that CI runs
 [parallel]
-check: test test-web lint-rust lint-firmware lint-c lint-web build-web
+check: test test-web lint-rust lint-firmware lint-web build-web
 
 # run the Rust tests
 test:
@@ -74,13 +74,6 @@ lint-rust:
 [private]
 lint-firmware:
     RUSTC_BOOTSTRAP=1 cargo clippy {{ firmware }} -- -D warnings
-
-[private]
-lint-c:
-    cppcheck -j 5 --std=c11 --enable=warning,style,performance,portability \
-        --check-level=exhaustive --error-exitcode=1 --quiet --inline-suppr \
-        --suppress=missingIncludeSystem --suppress='*:firmware/wch/*' \
-        -DINT_SOFT -DCLK_OSC32K=2 -Ifirmware/wch/inc firmware/board
 
 [private]
 [working-directory('web')]

@@ -24,6 +24,7 @@ enum Command {
     Information = 0x06,
     EraseData = 0x09,
     WriteData = 0x0A,
+    ReadData = 0x0B,
 }
 
 const MAC_ADDRESS: u32 = 0x7F018;
@@ -80,7 +81,15 @@ pub fn write(mut address: u32, data: &[u8]) {
     }
 }
 
-/// Replaces a page of the data flash, which is separate and has its own addresses.
+/// Reads from the data flash, which is separate and has its own addresses.
+pub fn read_data<const N: usize>(address: u32) -> [u32; N] {
+    let mut words = [0; N];
+    // SAFETY: fills the buffer.
+    unsafe { run(Command::ReadData, address, words.as_mut_ptr(), size_of::<[u32; N]>()) };
+    words
+}
+
+/// Replaces a page of the data flash.
 pub fn save_data<const N: usize>(address: u32, mut words: [u32; N]) {
     change(|| {
         // SAFETY: no code lies in the data flash.

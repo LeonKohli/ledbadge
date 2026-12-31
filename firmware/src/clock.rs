@@ -1,53 +1,322 @@
-//! The time of day. The driver is still in C, see board/clock.c.
-#![expect(unsafe_code, reason = "this module is the border to C")]
+//! The time of day. The board has no 32 kHz crystal, so the real-time clock (RTC) runs on the
+//! chip's RC oscillator, which is off by several percent. While the badge is on, the time comes
+//! from the CPU's cycle counter, and thus from the 32 MHz crystal. The RTC only covers the time
+//! while it is off.
+//!
+//! What the RTC counts in that time is corrected by its error. The error is measured when the
+//! clock is set for the first time after a start: this shows how long the badge was really off.
+//! It is kept in the data flash.
+//!
+//! Internally, times are in ticks of 1/32768 s since 2020.
+use crate::{
+    chip::{self, CYCLES_PER_SECOND, Register, cycles, lock, unlock},
+    flash,
+};
 
-use crate::{chip, flash};
+const SECOND: u64 = 32768;
+const DAY: u64 = 86400 * SECOND;
+/// If the RTC is before this, it was reset and never set again.
+const YEAR_2025: u64 = 1827 * DAY;
 
-mod c {
-    // SAFETY: matches board/board.h.
-    unsafe extern "C" {
-        pub safe fn clock_init();
-        pub safe fn clock_get(millis: &mut u64) -> bool;
-        pub safe fn clock_set(millis: u64);
-        pub safe fn clock_poll();
-        pub safe fn clock_power_off();
+/// A page in the data flash.
+const CALIBRATION_ADDRESS: u32 = 0x7E00;
+const CALIBRATION_MAGIC: u32 = 0x434B_4C43;
+
+const OSCILLATOR_TUNE: Register<u16> = Register::at(0x4000_102C);
+const CRYSTAL_TUNE: Register<u8> = Register::at(0x4000_102E);
+const CONFIG: Register<u8> = Register::at(0x4000_102F);
+const CRYSTAL_ON: u8 = 0x01;
+const OSCILLATOR_ON: u8 = 0x02;
+const USE_CRYSTAL: u8 = 0x04;
+const FILTER: u8 = 0x08;
+const IS_CLOCK_HIGH: u8 = 0x80;
+
+const RTC_MODE: Register<u8> = Register::at(0x4000_1031);
+const LOAD_TIME: u8 = 0x40;
+const LOAD_DAY: u8 = 0x80;
+const RTC_VALUE: Register<u32> = Register::at(0x4000_1034);
+const RTC_TICKS: Register<u16> = Register::at(0x4000_1038);
+const RTC_TWO_SECONDS: Register<u16> = Register::at(0x4000_103A);
+const RTC_DAY: Register<u32> = Register::at(0x4000_103C);
+
+/// What is kept while the badge is off.
+#[derive(Clone, Copy, Default)]
+struct Calibration {
+    /// When the badge was switched off, if it was switched off by this firmware.
+    off_at: Option<u64>,
+    /// RTC ticks per million real ones while off, 0 if unknown.
+    rate: u32,
+}
+
+impl Calibration {
+    /// The layout has to stay: magic, whether `off_at` is valid, `off_at`, rate, check.
+    fn load() -> Self {
+        let words: [u32; 6] = flash::read_data(CALIBRATION_ADDRESS);
+        let [magic, was_off, low, high, rate, check] = words;
+        if magic != CALIBRATION_MAGIC || check != checksum([magic, was_off, low, high, rate]) {
+            return Self::default();
+        }
+        let off_at = u64::from(high) << 32 | u64::from(low);
+        Self { off_at: (was_off != 0).then_some(off_at), rate }
+    }
+
+    fn save(self) {
+        let off_at = self.off_at.unwrap_or_default();
+        let content = [
+            CALIBRATION_MAGIC,
+            self.off_at.is_some().into(),
+            off_at as u32,
+            (off_at >> 32) as u32,
+            self.rate,
+        ];
+        let [magic, was_off, low, high, rate] = content;
+        flash::save_data(CALIBRATION_ADDRESS, [magic, was_off, low, high, rate, checksum(content)]);
     }
 }
 
-pub struct Clock;
+fn checksum(words: [u32; 5]) -> u32 {
+    words.iter().fold(0, |sum: u32, word| sum.rotate_left(5) ^ word)
+}
+
+/// How long the badge was off, for the first time that the clock is set after a start.
+struct Absence {
+    off_at: u64,
+    /// According to the RTC.
+    counted: u64,
+    /// The cycle counter at the start.
+    ended_at: u64,
+}
+
+pub struct Clock {
+    is_set: bool,
+    /// The time is counted from this moment, given as time and as cycle counter.
+    anchor_ticks: u64,
+    anchor_cycles: u64,
+    rate: u32,
+    absence: Option<Absence>,
+}
 
 impl Clock {
     /// Needs to come before the first interrupt, which would disturb the calibration.
     pub fn new() -> Self {
-        c::clock_init();
-        Self
+        unlock();
+        CONFIG.clear(USE_CRYSTAL | CRYSTAL_ON);
+        unlock();
+        CONFIG.set(OSCILLATOR_ON);
+        lock();
+        tune_oscillator();
+
+        let stored = Calibration::load();
+        let mut ticks = rtc_read();
+        let mut clock = Self {
+            is_set: ticks > YEAR_2025,
+            anchor_ticks: 0,
+            anchor_cycles: 0,
+            rate: stored.rate,
+            absence: None,
+        };
+        if clock.is_set
+            && let Some(off_at) = stored.off_at
+            && ticks >= off_at
+        {
+            let counted = ticks - off_at;
+            clock.absence = Some(Absence { off_at, counted, ended_at: cycles() });
+            if stored.rate > 0 {
+                ticks = off_at + counted * 1_000_000 / u64::from(stored.rate);
+                rtc_write(ticks);
+            }
+        }
+        clock.anchor(ticks);
+        if stored.off_at.is_some() {
+            Calibration { off_at: None, ..stored }.save();
+        }
+        clock
+    }
+
+    fn anchor(&mut self, ticks: u64) {
+        self.anchor_ticks = ticks;
+        self.anchor_cycles = cycles();
+    }
+
+    fn ticks(&self) -> u64 {
+        self.anchor_ticks + to_ticks(cycles() - self.anchor_cycles)
     }
 
     /// Local time in milliseconds since 2020, if it was ever set.
     pub fn millis(&self) -> Option<u64> {
-        let mut millis = 0;
-        c::clock_get(&mut millis).then_some(millis)
+        self.is_set.then(|| self.ticks() * 1000 / SECOND)
     }
 
     pub fn set(&mut self, millis: u64) {
-        c::clock_set(millis);
+        let ticks = millis * SECOND / 1000;
+        if let Some(absence) = self.absence.take() {
+            self.calibrate(&absence, ticks);
+        }
+        rtc_write(ticks);
+        self.anchor(ticks);
+        self.is_set = true;
     }
 
+    /// `ticks` is the right time now.
+    fn calibrate(&mut self, absence: &Absence, ticks: u64) {
+        let started_at = ticks.wrapping_sub(to_ticks(cycles() - absence.ended_at));
+        if started_at < absence.off_at + 600 * SECOND {
+            return;
+        }
+        let rate = (absence.counted * 1_000_000 / (started_at - absence.off_at)) as u32;
+        if rate > 500_000 && rate < 1_500_000 {
+            // After a trip or a change to summer time, the new time says nothing about the
+            // oscillator. The next one then counts as the first.
+            let is_plausible = self.rate == 0 || rate.abs_diff(self.rate) < self.rate / 50;
+            self.rate = if is_plausible { rate } else { 0 };
+            Calibration { off_at: None, rate: self.rate }.save();
+        }
+    }
+
+    /// Every ten minutes, moves the anchor, so that the product in `to_ticks` cannot overflow,
+    /// and corrects the RTC, in case the battery is removed.
     pub fn poll(&mut self) {
-        c::clock_poll();
+        if cycles() - self.anchor_cycles > 600 * u64::from(CYCLES_PER_SECOND) {
+            self.anchor(self.ticks());
+            if self.is_set {
+                rtc_write(self.ticks());
+            }
+        }
     }
 
     pub fn switch_off(&mut self) {
-        c::clock_power_off();
+        if self.is_set {
+            rtc_write(self.ticks());
+            Calibration { off_at: Some(self.ticks()), rate: self.rate }.save();
+        }
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn board_cycles() -> u64 {
-    chip::cycles()
+fn to_ticks(cycles: u64) -> u64 {
+    cycles * SECOND / u64::from(CYCLES_PER_SECOND)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn flash_save_data(address: u32, words: &[u32; 6]) {
-    flash::save_data(address, *words);
+/// The RTC counts ticks, units of two seconds, and days.
+fn rtc_read() -> u64 {
+    loop {
+        let day = rtc_day();
+        let two_seconds = RTC_TWO_SECONDS.read();
+        let ticks = RTC_TICKS.read();
+        if day == rtc_day() && two_seconds == RTC_TWO_SECONDS.read() {
+            return u64::from(day) * DAY + u64::from(two_seconds) * 2 * SECOND + u64::from(ticks);
+        }
+    }
+}
+
+fn rtc_day() -> u32 {
+    RTC_DAY.read() & 0x3FFF
+}
+
+fn rtc_load(value: u32, part: u8) {
+    chip::without_interrupts(|| {
+        unlock();
+        RTC_VALUE.write(value);
+        RTC_MODE.set(part);
+        lock();
+    });
+}
+
+/// The RTC takes over a value with its own slow clock, days and time of day one after the other,
+/// and sometimes that needs a second attempt. If all of them fail, the RTC stays wrong until the
+/// next call.
+fn rtc_write(ticks: u64) {
+    const ATTEMPTS: usize = 5;
+    /// A tick is 1831 cycles.
+    const SPINS: usize = 20_000;
+    let day = (ticks / DAY) as u32;
+    for _ in 0..ATTEMPTS {
+        let _ = (0..SPINS).any(|_| CONFIG.has(IS_CLOCK_HIGH));
+        rtc_load(day, LOAD_DAY);
+        if (0..SPINS).any(|_| !RTC_MODE.has(LOAD_DAY) && rtc_day() == day) {
+            rtc_load((ticks % DAY) as u32, LOAD_TIME);
+            return;
+        }
+    }
+}
+
+// ---- the oscillator
+
+const COUNT: Register<u16> = Register::at(0x4000_1050);
+const CLEAR_OVERFLOWS: u16 = 0x4000;
+const COUNT_MASK: u16 = 0x3FFF;
+const OVERFLOWS: Register<u8> = Register::at(0x4000_1052);
+const COUNT_CONTROL: Register<u8> = Register::at(0x4000_1053);
+/// How many periods of the oscillator are counted, as a power of two.
+const LENGTH: u8 = 0x07;
+const IS_DONE: u8 = 0x08;
+const COUNT_ON: u8 = 0x20;
+
+/// Cycles in the periods that the chip counts.
+fn count() -> i32 {
+    let count = COUNT.read() & COUNT_MASK;
+    i32::from(count) + i32::from(OVERFLOWS.read()) * i32::from(COUNT_MASK)
+}
+
+/// `error / step`, rounded away from zero.
+fn steps(error: i32, step: i32) -> u16 {
+    ((error / step + if error > 0 { 1 } else { -1 }) / 2) as u16
+}
+
+fn tune(steps: u16) {
+    unlock();
+    OSCILLATOR_TUNE.write(OSCILLATOR_TUNE.read().wrapping_add(steps));
+}
+
+/// Calibration_LSI of WCH's library, with Level_128: first coarsely, then finely.
+fn tune_oscillator() {
+    const SHORT: u8 = 1;
+    const LONG: u8 = 5;
+    const COARSE_COUNT: i32 = 3662;
+    const COARSE_TOLERANCE: i32 = 67;
+    const FINE_COUNT: i32 = 234_375;
+
+    unlock();
+    CONFIG.set(FILTER);
+    CONFIG.clear(FILTER);
+    unlock();
+    CRYSTAL_TUNE.clear(3);
+    CRYSTAL_TUNE.set(1);
+
+    unlock();
+    COUNT_CONTROL.clear(LENGTH);
+    COUNT_CONTROL.set(SHORT);
+    unlock();
+    COUNT_CONTROL.set(COUNT_ON);
+    COUNT.set(CLEAR_OVERFLOWS);
+    while !COUNT_CONTROL.has(COUNT_ON) {
+        unlock();
+        COUNT_CONTROL.set(COUNT_ON);
+    }
+    for attempt in 0.. {
+        while !COUNT_CONTROL.has(IS_DONE) {}
+        COUNT.read();
+        while COUNT_CONTROL.has(IS_DONE) {}
+        COUNT.set(CLEAR_OVERFLOWS);
+        while !COUNT_CONTROL.has(IS_DONE) {}
+        let error = count() - COARSE_COUNT;
+        if attempt > 2 || attempt > 0 && error.abs() < COARSE_TOLERANCE {
+            break;
+        }
+        tune(steps(error * 2, 74));
+    }
+
+    while !COUNT_CONTROL.has(IS_DONE) {}
+    COUNT.read();
+    COUNT.set(CLEAR_OVERFLOWS);
+    unlock();
+    COUNT_CONTROL.clear(LENGTH);
+    COUNT_CONTROL.set(LONG);
+    while COUNT_CONTROL.read() & LENGTH != LONG {
+        unlock();
+        COUNT_CONTROL.set(LONG);
+    }
+    while COUNT_CONTROL.has(IS_DONE) {}
+    while !COUNT_CONTROL.has(IS_DONE) {}
+    tune(steps((count() - FINE_COUNT) * 200, 5464) << 5);
+    COUNT_CONTROL.clear(COUNT_ON);
 }

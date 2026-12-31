@@ -5,14 +5,15 @@ This product includes software from FOSSASIA badgemagic-firmware,
 https://github.com/fossasia/badgemagic-firmware (Apache-2.0), all modified:
 - the 5x7 ASCII font in core/src/font.rs
 - the linker script firmware/board/badge.ld
-- the power-off sequence in firmware/board/board.c, which also uses
+- the power-off sequence in firmware/src/power.rs, which also uses
   https://github.com/Timon-sys/badgemagic-toolkit (Apache-2.0)
 
-This product includes drivers and the binary library libISP583.a from
+This product includes startup code and the binary library libISP583.a from
 https://github.com/openwch/ch583 (Apache-2.0),
 Copyright (c) 2021 Nanjing Qinheng Microelectronics Co., Ltd., in
-firmware/wch: libISP583.a as of 2022-01-08, inc/ISP583.h from commit 148dbf3,
-everything else from commit a331b66. Modified files say so in their header.
+firmware/wch: libISP583.a as of 2022-01-08, startup_CH583.S, modified, from
+commit a331b66. The drivers in firmware/src are written after those from the same
+commit.
 WCH publishes the library only as a binary. Its source files state: "This
 software (modified or not) and binary are used for microcontroller manufactured
 by Nanjing Qinheng Microelectronics."
@@ -56,7 +57,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-CH582 radio and AES unit (firmware/board/radio*.c, firmware/board/crypto.c)
+CH582 radio and AES unit (firmware/src/radio, firmware/src/crypto.rs)
 The register sequences follow iSLER.h and the AES example:
 https://github.com/cnlohr/ch32fun
 ==============================================================================

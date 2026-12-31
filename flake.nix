@@ -57,8 +57,7 @@
               // attributes
             );
 
-          # The vendor library needs newlib built for rv32imac/ilp32, which the
-          # cross compiler in nixpkgs lacks.
+          # With newlib, whose headers p256-m includes.
           gcc = prebuilt rec {
             pname = "xpack-riscv-none-elf-gcc";
             version = "13.4.0-1";
@@ -91,7 +90,6 @@
             pkgs.just
             pkgs.bun
             pkgs.biome
-            pkgs.cppcheck
             pkgs.typescript
           ];
         };
