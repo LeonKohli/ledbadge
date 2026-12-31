@@ -1,7 +1,6 @@
 //! The boundary between the badge and the hardware it runs on.
 
-/// A button press. The numbers are part of the protocol and of `board_button`
-/// in `firmware/board/board.h`.
+/// A button press. The numbers are part of the protocol.
 #[derive(Clone, Copy, Debug, PartialEq, num_enum::TryFromPrimitive)]
 #[repr(u8)]
 pub enum Button {

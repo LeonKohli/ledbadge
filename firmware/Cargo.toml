@@ -17,7 +17,6 @@ badge-ble = { path = "../ble" }
 badge-core = { path = "../core" }
 
 [build-dependencies]
-badge-core = { path = "../core" }
 cc = "1"
 
 [lints]

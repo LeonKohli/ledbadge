@@ -14,10 +14,12 @@
 
 mod battery;
 mod board;
-#[expect(dead_code, reason = "for the drivers that are still in C")]
+mod buttons;
 mod chip;
+mod clock;
 mod crypto;
 mod curve;
+mod flash;
 mod leds;
 mod power;
 mod radio;

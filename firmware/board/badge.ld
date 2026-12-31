@@ -174,5 +174,5 @@ SECTIONS
 	/* The main loop takes 5.4K of the stack, most of it for the Badge. A press that
 	 * comes as a request needs up to 2.8K more, and the interrupts 1.5K while a phone
 	 * pairs. */
-	ASSERT(_eusrstack - _end >= 10K - 256, "too little RAM is left for the stack")
+	ASSERT(_eusrstack - _end >= 10K, "too little RAM is left for the stack")
 }

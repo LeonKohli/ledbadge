@@ -58,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The settings for all C code, and a constant that it shares with Rust.
+/// The settings for all C code.
 fn common_build(vendor: &Path, curve: &Path, board: &Path) -> cc::Build {
     let mut build = cc::Build::new();
     build
@@ -81,7 +81,6 @@ fn common_build(vendor: &Path, curve: &Path, board: &Path) -> cc::Build {
         .include(curve)
         .include(board);
 
-    build.define("PACKET", badge_core::protocol::PACKET.to_string().as_str());
     build
 }
 

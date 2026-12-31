@@ -4,7 +4,7 @@ import { byId } from "./dom.ts";
 import type { Leds } from "./leds.ts";
 import { Button } from "./protocol.ts";
 
-/** As in firmware/board/board.c. */
+/** As in firmware/src/buttons.rs. */
 const LONG_PRESS_MILLIS = 500;
 const OFF_PRESS_MILLIS = 3000;
 /** Someone who strokes this far without a pause means it. A pointer that only passes by moves less. */

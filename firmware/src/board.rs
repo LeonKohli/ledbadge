@@ -1,9 +1,12 @@
-//! Implements `Platform` with the C functions in `firmware/board/`.
-#![expect(unsafe_code, reason = "this module is the border to C")]
+//! Implements `Platform` with the drivers.
+#![expect(unsafe_code, reason = "reads the flash, and copies code into the RAM")]
 
 use crate::{
     battery::{self, Battery},
-    chip, curve, leds, power, radio, usb,
+    buttons::Buttons,
+    chip,
+    clock::Clock,
+    curve, flash, leds, power, radio, usb,
 };
 use badge_ble::{BONDS_LEN, Ble, Mode};
 use badge_core::{
@@ -12,35 +15,18 @@ use badge_core::{
     storage::{self, FLASH_SIZE, Object},
 };
 
-mod c {
-    // SAFETY: the declarations match board/board.h. The safe functions take only
-    // values and references, and the main loop may call them at any time.
-    unsafe extern "C" {
-        pub safe fn board_init();
-        pub safe fn clock_poll();
-        pub safe fn board_watchdog(enabled: bool);
-        pub safe fn board_millis() -> u32;
-        pub safe fn board_unique(unique: &mut [u8; 6]);
-        pub safe fn board_button() -> i32;
-        pub safe fn board_power_off();
-        pub safe fn board_load(overlay: u8);
-        pub fn flash_install(from: u32, len: u32);
-        pub fn flash_erase(address: u32);
-        pub fn flash_write(address: u32, data: *const u8, len: u32);
-        pub safe fn clock_get(millis: &mut u64) -> bool;
-        pub safe fn clock_set(millis: u64);
-    }
-}
-
 /// How long an installation waits until the last response is sent.
 const LAST_RESPONSE_MILLIS: u32 = 500;
 
 pub struct Board {
     battery: Battery,
+    buttons: Buttons,
+    clock: Clock,
     usb: usb::Saver,
     received: Stream,
     /// Not for cryptography, see `crypto::Random`.
     random: u32,
+    overlay: Option<Overlay>,
     /// The time of the frame that is drawn, as `Badge::tick` gets it.
     pub now: u32,
 }
@@ -48,30 +34,33 @@ pub struct Board {
 impl Board {
     /// Starts the hardware. Must be called only once.
     pub fn start() -> Self {
-        c::board_init();
+        power::start();
+        let buttons = Buttons::new();
         let battery = Battery::new();
         radio::seed_random();
+        let clock = Clock::new();
+        power::feed_watchdog();
         leds::start();
         let usb = usb::Saver::new();
         radio::start();
-        let mut unique = [0; 6];
-        c::board_unique(&mut unique);
-        let board = Self { battery, usb, received: Stream::new(), random: 0, now: 0 };
+        power::feed_watchdog();
+        let board =
+            Self { battery, buttons, clock, usb, received: Stream::new(), random: 0, overlay: None, now: 0 };
         let mut bonds = [0; BONDS_LEN];
         let is_stored = Object::BluetoothKeys.len(&board) == BONDS_LEN as u32;
         if is_stored {
             Object::BluetoothKeys.read(&board, 0, &mut bonds);
         }
-        radio::with(|ble, radio| ble.restore(radio, unique, is_stored.then_some(&bonds)));
+        radio::with(|ble, radio| ble.restore(radio, flash::mac_address(), is_stored.then_some(&bonds)));
         board
     }
 
     /// Does the slow parts of pairing. Buttons and display wait meanwhile.
     pub fn pair(&mut self) {
         if let Some(task) = radio::with(|ble, _| ble.take_key_task()) {
-            c::board_watchdog(false);
+            power::use_watchdog(false);
             let result = curve::calculate(&task);
-            c::board_watchdog(true);
+            power::use_watchdog(true);
             radio::with(|ble, radio| ble.finish_key_task(radio, result));
         }
         if let Some(bonds) = radio::with(|ble, _| ble.changed_bonds()) {
@@ -82,13 +71,13 @@ impl Board {
     /// Sleeps for a millisecond, or until USB or the radio has something, and feeds the watchdog.
     pub fn poll(&mut self) {
         power::feed_watchdog();
-        c::clock_poll();
+        self.clock.poll();
         self.usb.poll(self.millis());
         power::sleep();
     }
 
     pub fn millis(&self) -> u32 {
-        c::board_millis()
+        chip::millis()
     }
 
     pub fn show(&mut self, levels: &Levels, max: u8) {
@@ -96,7 +85,10 @@ impl Board {
     }
 
     pub fn button(&mut self) -> Option<Button> {
-        Button::try_from(u8::try_from(c::board_button()).ok()?).ok()
+        if self.buttons.want_boot_loader() {
+            power::enter_boot_loader();
+        }
+        self.buttons.pressed()
     }
 
     /// The next request. Requests over USB wait while the computer has not
@@ -107,7 +99,7 @@ impl Board {
                 return Some((Link::Usb, packet));
             }
             if let Some(piece) = usb::receive(&mut [0; PACKET]) {
-                self.received.add(self.millis(), piece);
+                self.received.add(chip::millis(), piece);
                 if let Some(packet) = self.received.next_packet() {
                     return Some((Link::Usb, packet));
                 }
@@ -154,7 +146,23 @@ fn stir(state: u32, value: u32) -> u32 {
 
 impl Platform for Board {
     fn load(&mut self, overlay: Overlay) {
-        c::board_load(overlay as u8);
+        unsafe extern "C" {
+            /// From the linker script: where each overlay lies in the flash, and the end.
+            static overlays: [*const u8; 9];
+            static mut overlay_ram: [u8; 0];
+        }
+        if self.overlay == Some(overlay) {
+            return;
+        }
+        self.overlay = Some(overlay);
+        // SAFETY: the linker script defines it.
+        let [from, end] = unsafe { [overlays[overlay as usize], overlays[overlay as usize + 1]] };
+        // SAFETY: the linker script reserves room for the longest overlay, and nothing runs there
+        // now.
+        unsafe {
+            from.copy_to_nonoverlapping((&raw mut overlay_ram).cast(), end.addr() - from.addr());
+        }
+        chip::forget_fetched_code();
     }
 
     fn version(&self) -> &str {
@@ -176,26 +184,22 @@ impl Platform for Board {
         assert!(
             (storage::FIRMWARE_MAX..FLASH_SIZE).contains(&address) && address.is_multiple_of(storage::BLOCK)
         );
-        // SAFETY: this is a whole block behind the running firmware.
-        unsafe { c::flash_erase(address) }
+        flash::erase(address);
     }
 
     fn flash_write(&mut self, address: u32, data: &[u8]) {
         assert!(address >= storage::FIRMWARE_MAX && address + data.len() as u32 <= FLASH_SIZE);
-        // SAFETY: the range lies behind the running firmware, and `data` is only read.
-        unsafe { c::flash_write(address, data.as_ptr(), data.len() as u32) }
+        flash::write(address, data);
     }
 
     fn clock(&self) -> Option<u64> {
-        let mut millis = 0;
-        let is_set = c::clock_get(&mut millis);
         // Patterns move with the clock, so it has to go on as evenly as the frames.
         let until_frame = self.until_frame() as i32;
-        is_set.then(|| millis.saturating_add_signed(until_frame.into()))
+        Some(self.clock.millis()?.saturating_add_signed(until_frame.into()))
     }
 
     fn set_clock(&mut self, millis: u64) {
-        c::clock_set(millis);
+        self.clock.set(millis);
     }
 
     fn battery(&mut self) -> badge_core::Battery {
@@ -244,7 +248,7 @@ impl Platform for Board {
     }
 
     fn power_off(&mut self) {
-        c::board_power_off();
+        power::switch_off(&mut self.buttons, &mut self.clock);
     }
 
     fn install_firmware(&mut self, len: u32) {
@@ -256,6 +260,6 @@ impl Platform for Board {
         }
         // SAFETY: `Uploads` in the core has checked the image that lies there, and
         // nothing has written to it since.
-        unsafe { c::flash_install(storage::STAGING, len) }
+        unsafe { flash::install(storage::STAGING, len) }
     }
 }

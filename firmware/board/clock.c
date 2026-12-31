@@ -53,7 +53,7 @@ static void save(void)
 {
 	calibration.magic = CALIBRATION_MAGIC;
 	calibration.check = checksum();
-	flash_save_data(CALIBRATION_ADDRESS, &calibration, sizeof(calibration));
+	flash_save_data(CALIBRATION_ADDRESS, &calibration);
 }
 
 /* The RTC counts ticks, units of two seconds, and days. */
