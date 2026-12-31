@@ -794,6 +794,7 @@ progress {
 
 #toast .quiet {
   color: inherit;
+  background: none;
 }
 
 dialog {
@@ -902,6 +903,7 @@ dialog header {
   }
 }
 
+#toast button:focus-visible,
 .choice [aria-pressed="true"]:focus-visible {
   outline-color: var(--case);
 }
