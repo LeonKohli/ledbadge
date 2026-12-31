@@ -50,7 +50,7 @@ web: bundled install
 [working-directory('web')]
 build-web: bundled install
     rm -rf dist
-    bun build index.html --outdir dist --minify
+    bun build index.html --outdir dist --minify --splitting
     cat ../LICENSE ../NOTICE > dist/licenses.txt
     cp ../.github/assets/social-preview.png dist/
 

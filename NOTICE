@@ -21,6 +21,10 @@ This product includes p256-m, https://github.com/mpg/p256-m, by Manuel
 Pégourié-Gonnard, from commit 01dc850, in firmware/p256-m. Of its two licenses,
 Apache-2.0 is used here.
 
+The web app includes Mediabunny, https://github.com/Vanilagy/mediabunny, unmodified,
+under the Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/. Its source code
+is available there.
+
 The licenses of other third-party work follow.
 
 ==============================================================================

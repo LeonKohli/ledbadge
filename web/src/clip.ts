@@ -6,7 +6,7 @@ import { HEIGHT, PIXELS, WIDTH } from "./panel.ts";
 /** The longest side of a decoded frame in pixels. It leaves enough detail to zoom in. */
 const MAX_SIDE = 320;
 const MAX_MILLIS = 60_000;
-/** The frames of an animation have sharp edges and their own rhythm. A video is smooth, and every frame takes time to read. */
+/** The frames of an animation have sharp edges and their own rhythm. A video is smooth, so fewer frames are enough. */
 const ANIMATION: Pace = { frameMillis: 40, blends: false };
 const VIDEO: Pace = { frameMillis: 80, blends: true };
 /** One LED is the average of this many samples in each direction. */
@@ -63,10 +63,12 @@ function greyConverter(width: number, height: number) {
     context.fillRect(0, 0, size.width, size.height);
     context.drawImage(source, 0, 0, size.width, size.height);
     const { data } = context.getImageData(0, 0, size.width, size.height);
-    return Uint8Array.from({ length: size.width * size.height }, (_, i) => {
-      const [red = 0, green = 0, blue = 0] = data.subarray(i * 4, i * 4 + 3);
-      return 0.3 * red + 0.59 * green + 0.11 * blue;
-    });
+    const grey = new Uint8Array(size.width * size.height);
+    for (let i = 0; i < grey.length; i++) {
+      const at = i * 4;
+      grey[i] = 0.3 * (data[at] ?? 0) + 0.59 * (data[at + 1] ?? 0) + 0.11 * (data[at + 2] ?? 0);
+    }
+    return grey;
   };
   let background = "";
   const toGrey = (source: CanvasImageSource): Uint8Array => {
@@ -102,30 +104,15 @@ async function openAnimation(file: File): Promise<Clip> {
 }
 
 async function openVideo(file: File): Promise<Clip> {
-  const video = document.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  const next = (event: string): Promise<void> =>
-    new Promise((resolve, reject) => {
-      video.addEventListener(event, () => resolve(), { once: true });
-      video.addEventListener("error", () => reject(video.error), { once: true });
-    });
-  video.src = URL.createObjectURL(file);
-  try {
-    await next("loadeddata");
-    const converter = greyConverter(video.videoWidth, video.videoHeight);
-    const frames: Uint8Array[] = [];
-    const millis = Math.min(video.duration * 1000, MAX_MILLIS);
-    for (let at = 0; at < millis; at += VIDEO.frameMillis) {
-      const seeked = next("seeked");
-      video.currentTime = at / 1000;
-      await seeked;
-      frames.push(converter.toGrey(video));
-    }
-    return { ...converter.size, frames, pace: VIDEO };
-  } finally {
-    URL.revokeObjectURL(video.src);
+  const { readVideo } = await import("./video.ts");
+  const frames: Uint8Array[] = [];
+  let converter: ReturnType<typeof greyConverter> | null = null;
+  for await (const picture of readVideo(file, MAX_SIDE, VIDEO.frameMillis, MAX_MILLIS)) {
+    converter ??= greyConverter(picture.width, picture.height);
+    frames.push(converter.toGrey(picture));
   }
+  if (!converter) throw new Error("The file has no frames");
+  return { ...converter.size, frames, pace: VIDEO };
 }
 
 /** Renders the cropped clip for the panel and stretches its contrast to the full range. */
