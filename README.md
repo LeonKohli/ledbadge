@@ -28,7 +28,8 @@ restore.
 
 1. Download the `.bin` file of the
    [latest release](https://github.com/LeonKohli/ledbadge/releases/latest) and
-   install [wchisp](https://github.com/ch32-rs/wchisp).
+   install [wchisp](https://github.com/ch32-rs/wchisp#installing). On Windows and
+   Linux, it needs a driver or a permission first, as described there.
 2. Hold the side button while you connect the badge to the computer.
 3. Run `wchisp flash ledbadge-<version>.bin`.
 
