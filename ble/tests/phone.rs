@@ -253,6 +253,10 @@ struct Bond {
 }
 
 struct Phone {
+    /// What it sends as its public key.
+    public_key: Vec<u8>,
+    /// Damages its proof that it knows the shared secret.
+    has_wrong_check: bool,
     /// Its own address and the badge's.
     addresses: [[u8; 6]; 2],
     session: Option<Session>,
@@ -274,6 +278,12 @@ struct Phone {
     message: Vec<u8>,
     /// Complete messages with their channel identifiers.
     messages: VecDeque<(u8, Vec<u8>)>,
+}
+
+/// The point that belongs to a private key of 32 equal bytes, uncompressed.
+fn public_key(private: u8) -> Vec<u8> {
+    let secret = p256::SecretKey::from_slice(&[private; 32]).unwrap();
+    p256::Sec1Point::from(secret.public_key()).as_bytes().to_vec()
 }
 
 const HOP: u8 = 7;
@@ -327,6 +337,8 @@ impl Phone {
         badge.ble.is_connected().then(|| Self {
             addresses: [address, offer[2..8].try_into().unwrap()],
             session: None,
+            public_key: public_key(0x33),
+            has_wrong_check: false,
             luck: Luck { state: 1, percent: loss },
             interval: u32::from(interval) * STEP,
             drift: 240,
@@ -490,8 +502,7 @@ impl Phone {
         assert_eq!(response[1..], [1, 0, 0x0D, 16, 2, 2]);
 
         let secret = p256::SecretKey::from_slice(&[0x33; 32]).unwrap();
-        let own = p256::Sec1Point::from(secret.public_key());
-        let own = own.as_bytes();
+        let own = self.public_key.clone();
         self.send_to(SMP, &[vec![0x0C], reversed(&own[1..33]), reversed(&own[33..65])].concat());
         let other = answer(self.next_from(badge, SMP), 0x0C)?;
         let other = [vec![4], reversed(&other[1..33]), reversed(&other[33..65])].concat();
@@ -522,11 +533,12 @@ impl Phone {
                 &[randoms.concat(), vec![0; 16], capabilities.to_vec(), [from, to].concat()].concat(),
             )
         };
-        let own_check = check(
+        let mut own_check = check(
             [&own_random, &random],
             [request[2], request[1], request[0]],
             [&addresses[0], &addresses[1]],
         );
+        own_check[0] ^= u8::from(self.has_wrong_check);
         self.send_to(SMP, &[vec![0x0D], reversed(&own_check)].concat());
         self.hold_events(badge, 3);
         assert_eq!(self.messages, [], "it did not wait for its user");
@@ -872,6 +884,35 @@ fn refuses_to_pair_when_somebody_could_be_in_between() {
     badge.ble.link_change(&mut badge.air);
     let mut phone = Phone::connect(&mut badge, 0);
     assert_eq!(phone.pair(&mut badge, SECURE, true).unwrap_err(), NOT_SUPPORTED);
+}
+
+#[test]
+fn refuses_a_phone_that_cheats_with_its_key() {
+    const KEY_TOO_SHORT: u8 = 6;
+    const NO_NUMERIC_COMPARISON: u8 = 0x0A;
+    const CHECK_FAILED: u8 = 0x0B;
+    let refusal = |request, change: fn(&mut Phone)| {
+        let mut badge = Badge::new(Mode::Pairing);
+        let mut phone = Phone::connect(&mut badge, 0);
+        change(&mut phone);
+        phone.pair(&mut badge, request, true).unwrap_err()
+    };
+    assert_eq!(refusal([1, 0, 0x0D, 7, 2, 2], |_| {}), KEY_TOO_SHORT);
+    let not_on_the_curve = |phone: &mut Phone| phone.public_key = [vec![4], vec![5; 64]].concat();
+    assert_eq!(refusal(SECURE, not_on_the_curve), CHECK_FAILED);
+    let key_of_the_badge = |phone: &mut Phone| phone.public_key = public_key(0x77);
+    assert_eq!(refusal(SECURE, key_of_the_badge), NO_NUMERIC_COMPARISON);
+    assert_eq!(refusal(SECURE, |phone| phone.has_wrong_check = true), CHECK_FAILED);
+}
+
+#[test]
+fn a_forged_packet_ends_an_encrypted_connection() {
+    let (mut badge, mut phone, _) = paired(0);
+    phone.session.as_mut().unwrap().key[0] ^= 1;
+    phone.send(&[0x12, 10, 0, 42]);
+    phone.hold_event(&mut badge);
+    assert!(!badge.ble.is_connected());
+    assert_eq!(badge.ble.receive(), None);
 }
 
 /// Random packets of all kinds, some of them close to valid requests.
