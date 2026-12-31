@@ -1,6 +1,6 @@
 //! `badge`: the badge from the command line, over USB.
 
-use badge_core::protocol::{CHUNK, Command, FORMULA_TOO_LONG, Stream, VERSION};
+use badge_core::protocol::{CHUNK, Command, FORMULA_TOO_LONG, PACKET, Stream, VERSION};
 use badge_core::storage::{FIRMWARE_HEAD, Object, crc32, is_firmware};
 use badge_core::{FRAME_BYTES, HEIGHT, INPUTS, WIDTH};
 use serialport::{SerialPort, SerialPortType};
@@ -56,6 +56,10 @@ impl Badge {
 
     /// Sends a request and returns the status and body of its answer.
     fn send(&mut self, command: Command, body: &[u8]) -> Result<(u8, Vec<u8>)> {
+        // The length, the number and the command come before it.
+        if body.len() > PACKET - 3 {
+            return Err(format!("too long: {} of at most {} bytes", body.len(), PACKET - 3).into());
+        }
         self.number = self.number.wrapping_add(1);
         self.port.write_all(&[&[body.len() as u8 + 2, self.number, command as u8], body].concat())?;
 
