@@ -44,7 +44,7 @@ pub fn div(a: i32, b: i32) -> i32 {
     if (a < 0) == (b < 0) { quotient as i32 } else { (quotient as i32).wrapping_neg() }
 }
 
-/// For `div_by`. `b` has to be greater than 1.
+/// For `div_by`. `b` has to be greater than `ONE`, or the result does not fit.
 pub const fn reciprocal(b: i32) -> u32 {
     (1_u64 << 48).div_ceil(b as u64) as u32
 }

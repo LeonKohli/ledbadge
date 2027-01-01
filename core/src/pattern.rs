@@ -95,8 +95,25 @@ enum Op {
     Input,
 }
 
+impl Op {
+    /// Whether the result depends on the column, even if no argument does.
+    fn reads_column(self) -> bool {
+        self == Self::Number
+    }
+}
+
+/// Whether the value in a place has one number for each row, which are the same in every column.
+fn is_rows(place: u8) -> bool {
+    (Y..I).contains(&place.into()) || (ROWS..ROWS_END).contains(&place.into())
+}
+
+/// Whether the value in a place only has to be calculated once for the picture.
+fn is_for_picture(place: u8) -> bool {
+    is_rows(place) || usize::from(place) < NUMBERS && usize::from(place) != X
+}
+
 /// Calculates `to` from `a` and `b`, which are places in `run.rs`.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 struct Instruction {
     op: Op,
     to: u8,
@@ -134,7 +151,8 @@ const BINARY: [(&str, u8, Op); 18] = [
     ("%", 10, Op::Rem),
 ];
 
-/// Each function with the number of its arguments.
+/// Each function with the number of its arguments, one or two. The help in
+/// web/src/view-effects.ts lists them too.
 const FUNCTIONS: [(&str, usize, Op); 15] = [
     ("sin", 1, Op::Sin),
     ("cos", 1, Op::Cos),
@@ -356,66 +374,46 @@ impl Parser<'_> {
         self.depth -= arguments;
         let used = self.stack;
         let used = &used[self.depth..][..arguments];
-        if let Some(place) = self.row_operator(op, used)? {
-            self.out.len = jumps.unwrap_or(self.out.len);
-            return self.push(place.into());
-        }
-        let is_frame = |&place: &u8| usize::from(place) < NUMBERS && usize::from(place) != X;
-        let frame_place = used
-            .iter()
-            .map(|&place| usize::from(place))
-            .find(|place| (FRAME..NUMBERS).contains(place))
-            .unwrap_or(self.frame_numbers);
-        let is_frame = op != Op::Number && used.iter().all(is_frame) && frame_place < NUMBERS;
-        let to = if is_frame {
-            self.frame_numbers = self.frame_numbers.max(frame_place + 1);
+        let is_for_picture = !op.reads_column() && used.iter().all(|&place| is_for_picture(place));
+        let place = if is_for_picture { self.place_for_picture(used) } else { None };
+        let is_frame = place.is_some();
+        if is_frame && let Some(jumps) = jumps {
             // Nothing is left to jump over.
-            self.out.len = jumps.unwrap_or(self.out.len);
-            frame_place
-        } else if op == Op::Number || used.iter().any(|&place| usize::from(place) >= COLUMNS) {
-            COLUMNS + self.depth * HEIGHT
-        } else {
-            NUMBERS + self.depth
-        };
+            self.out.len = jumps;
+        }
+        let is_column = op.reads_column() || used.iter().any(|&place| usize::from(place) >= COLUMNS);
+        let to =
+            place.unwrap_or(if is_column { COLUMNS + self.depth * HEIGHT } else { NUMBERS + self.depth });
         let (a, b) = match *used {
             [a] => (a, a),
+            [a, b] => (a, b),
             [condition, a, b] => {
                 self.emit(Instruction { op: Op::Condition, to: 0, a: condition, b: 0 }, is_frame)?;
                 (a, b)
             }
-            [a, b, ..] => (a, b),
-            [] => return Ok(()),
+            _ => return Ok(()),
         };
         self.emit(Instruction { op, to: to as u8, a, b }, is_frame)?;
         self.push(to)
     }
 
-    /// Emits an operator that gives every column the same rows, and returns their place. The same
-    /// operator is only emitted once.
-    fn row_operator(&mut self, op: Op, used: &[u8]) -> Result<Option<u8>, Error> {
-        let is_row = |place: u8| (Y..I).contains(&place.into()) || (ROWS..ROWS_END).contains(&place.into());
-        let is_shared = |place: u8| is_row(place) || usize::from(place) < NUMBERS && usize::from(place) != X;
-        let (&[a] | &[a, _]) = used else { return Ok(None) };
-        let b = *used.last().unwrap_or(&a);
-        if op == Op::Number || !(is_shared(a) && is_shared(b) && (is_row(a) || is_row(b))) {
-            return Ok(None);
+    /// Finds room for a result that is the same in every column: one number, or one for each
+    /// row if an argument has those.
+    fn place_for_picture(&mut self, used: &[u8]) -> Option<usize> {
+        if used.iter().any(|&place| is_rows(place)) {
+            let place = self.rows;
+            return (place < ROWS_END).then(|| {
+                self.rows += HEIGHT;
+                place
+            });
         }
-        // The other numbers can be replaced by later ones.
-        let stays = |place: u8| is_row(place) || usize::from(place) < FRAME;
-        let mut emitted = self.out.ops[MAX_OPS - self.out.frame_len..].iter();
-        if stays(a)
-            && stays(b)
-            && let Some(same) = emitted.find(|other| (other.op, other.a, other.b) == (op, a, b))
-        {
-            return Ok(Some(same.to));
-        }
-        if self.rows == ROWS_END {
-            return Ok(None);
-        }
-        let to = self.rows as u8;
-        self.rows += HEIGHT;
-        self.emit(Instruction { op, to, a, b }, true)?;
-        Ok(Some(to))
+        // Nothing else needs the arguments, so the result can replace one that was calculated.
+        let replaced = used.iter().map(|&place| place.into()).find(|place| (FRAME..NUMBERS).contains(place));
+        let place = replaced.unwrap_or(self.frame_numbers);
+        (place < NUMBERS).then(|| {
+            self.frame_numbers = self.frame_numbers.max(place + 1);
+            place
+        })
     }
 
     /// Divides by constants with their reciprocals, as long as there is room for those.
