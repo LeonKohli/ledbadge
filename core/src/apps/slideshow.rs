@@ -95,6 +95,7 @@ impl App for Slideshow {
             context.now
         });
         let elapsed = context.now.wrapping_sub(since);
+        let takes_turns = self.stay == Stay::No && !self.is_for_apps;
         if self.has_title && elapsed < TITLE_MILLIS {
             scene::draw_title(context, self.number);
         } else if matches!(self.scene, Scene::Nothing) {
@@ -103,9 +104,10 @@ impl App for Slideshow {
             if self.scene.uses_name() {
                 self.name.draw(context);
             }
-            self.scene.draw(context, false);
+            let share = if takes_turns { scene::fade(elapsed) } else { FULL };
+            self.scene.draw(context, false, share);
         }
-        if self.stay == Stay::No && !self.is_for_apps && elapsed > TURN_MILLIS {
+        if takes_turns && elapsed > TURN_MILLIS {
             self.next(context, false);
         }
     }

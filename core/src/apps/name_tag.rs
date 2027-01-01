@@ -100,7 +100,9 @@ impl App for NameTag {
             return;
         }
         self.pages.draw(context);
-        self.scene.draw(context, true);
+        let share =
+            if backdrop == ALL_IN_TURN { scene::fade(context.now.wrapping_sub(self.since)) } else { FULL };
+        self.scene.draw(context, true, share);
     }
 
     fn press(&mut self, context: &mut Context, press: Press) -> Option<Screen> {

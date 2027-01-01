@@ -90,7 +90,8 @@ fn all_scenes_take_turns_behind_the_name() {
     rig.set_backdrop(ALL_IN_TURN);
     let mut lit_after = |turns: u32| {
         (0..=turns).for_each(|turn| rig.wait(if turn == 0 { 20 } else { TURN_MILLIS }));
-        rig.lit(rig.now() + 20)
+        // By then, the scene has faded in.
+        rig.lit(rig.now() + 500)
     };
     // Every pixel but the dark ones on both sides of the name.
     let all = (WIDTH - 2) * HEIGHT;

@@ -117,6 +117,13 @@ impl Canvas {
         }
     }
 
+    /// Scales all levels, where `FULL` keeps them.
+    pub fn dim(&mut self, share: u8) {
+        for level in self.columns.as_flattened_mut() {
+            *level = (u32::from(*level) * u32::from(share) / u32::from(FULL)) as u8;
+        }
+    }
+
     /// Draws `text` with its left edge at `x`. Returns where the next text would
     /// start.
     pub fn text(&mut self, text: &str, mut x: i32, y: i32, level: u8) -> i32 {

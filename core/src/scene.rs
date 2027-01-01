@@ -23,6 +23,9 @@ pub const FILM: u8 = 255;
 /// How long each scene is shown when they take turns.
 pub const TURN_MILLIS: u32 = 15_000;
 
+/// How long a scene takes to appear, and to go dark before the next one.
+const FADE_MILLIS: u32 = 400;
+
 /// How long the title of a scene is shown before it.
 pub const TITLE_MILLIS: u32 = 700;
 
@@ -63,8 +66,8 @@ impl Scene {
 
     /// Replaces the picture on the canvas, which is the name if the scene uses it
     /// or if `keeps_name` is set. In that case the name stays readable in front
-    /// of a scene that does not use it.
-    pub fn draw(&mut self, context: &mut Context, keeps_name: bool) {
+    /// of a scene that does not use it. Such a scene is dimmed to `share`.
+    pub fn draw(&mut self, context: &mut Context, keeps_name: bool, share: u8) {
         let clock = context.platform.clock();
         let canvas = &mut *context.canvas;
         canvas.name = canvas.columns;
@@ -80,10 +83,22 @@ impl Scene {
                 film.draw(context.platform, canvas, context.now);
             }
         }
-        if keeps_name && !self.uses_name() {
+        if self.uses_name() {
+            return;
+        }
+        if share < FULL {
+            context.canvas.dim(share);
+        }
+        if keeps_name {
             context.canvas.draw_name_in_front();
         }
     }
+}
+
+/// The share for `Scene::draw` while scenes take turns, so that one fades into the next.
+pub fn fade(elapsed: u32) -> u8 {
+    let to_edge = elapsed.min(TURN_MILLIS.saturating_sub(elapsed)).min(FADE_MILLIS);
+    (to_edge * u32::from(FULL) / FADE_MILLIS) as u8
 }
 
 /// `Scene::uses_name` of a scene that is not loaded.
