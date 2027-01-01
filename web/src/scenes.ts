@@ -5,27 +5,15 @@
  * is 254 and the film 255.
  */
 
+import { effectTitles } from "./simulator.ts";
+
 export const FILM = 255;
 /** Only behind the name. */
 export const ALL_IN_TURN = 100;
 const FIRST_EFFECT = 200;
 
-/** In the order of `EFFECTS` in core/src/effect.rs, where the tesseract is called 4D to fit the panel. Bad Apple follows them. */
-export const effects = [
-  "Ink",
-  "Spin",
-  "Swarm",
-  "Sand",
-  "Water",
-  "Coral",
-  "Flag",
-  "Donut",
-  "Tesseract",
-  "Lava",
-  "Julia",
-  "Tunnel",
-  "Chaos",
-]
+/** What the firmware calls its effects, and Bad Apple. */
+export const effects = effectTitles
   .map((title, i) => ({ title, scene: FIRST_EFFECT + i }))
   .concat({ title: "Bad Apple", scene: 254 });
 

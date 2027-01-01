@@ -11,6 +11,7 @@ interface Exports {
   packet(id: number): number;
   request(id: number): number;
   sense(id: number, x: number, y: number, isStroke: boolean): void;
+  effect_titles(): number;
   film(pictures: number): number;
   encode_film(pictureMillis: number, max: number, blends: boolean, room: number): number;
 }
@@ -71,6 +72,14 @@ export function encodePictures(
   const buffer = core.film(pictures.length / PIXELS);
   new Uint8Array(core.memory.buffer, buffer, pictures.length).set(pictures);
   const film = core.encode_film(pictureMillis, max, blends, room);
-  const length = new DataView(core.memory.buffer).getUint32(film, true);
-  return new Uint8Array(core.memory.buffer, film + 4, length).slice();
+  return bytesAt(film).slice();
+}
+
+/** The titles of the effects in the order of their numbers. */
+export const effectTitles = new TextDecoder().decode(bytesAt(core.effect_titles())).split("\n");
+
+/** The bytes at an address, where their number comes first. */
+function bytesAt(address: number): Uint8Array {
+  const length = new DataView(core.memory.buffer).getUint32(address, true);
+  return new Uint8Array(core.memory.buffer, address + 4, length);
 }

@@ -109,8 +109,8 @@ function initDemos(patterns: readonly string[]): void {
       },
     },
     shapes: {
-      prepare: showAlone({ scene: effect("Tesseract") }),
-      open: () => show({ scene: effect("Tesseract") }),
+      prepare: showAlone({ scene: effect("4D") }),
+      open: () => show({ scene: effect("4D") }),
     },
     formula: { prepare: showAlone({ pattern: rings }), open: () => editPattern(rings) },
     film: {

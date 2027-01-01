@@ -5,7 +5,7 @@
 
 use badge_core::protocol::{Command, PACKET};
 use badge_core::storage::{BLOCK, FLASH_SIZE};
-use badge_core::{Badge, Battery, Beacon, Button, HEIGHT, Link, Platform, RadioMode, WIDTH};
+use badge_core::{Badge, Battery, Beacon, Button, EFFECTS, HEIGHT, Link, Platform, RadioMode, WIDTH};
 use badge_film::{PIXELS, Settings, encode_to_fit};
 use std::cell::RefCell;
 
@@ -245,6 +245,20 @@ pub extern "C" fn sense(id: usize, x: f32, y: f32, is_stroke: bool) {
     with_badge(id, |sim| sim.badge.sensed((fixed(x), fixed(y)), is_stroke));
 }
 
+/// The titles of the effects in the order of their numbers, one per line. The length comes first,
+/// in 4 bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn effect_titles() -> *const u8 {
+    thread_local! {
+        static TITLES: Vec<u8> = with_length(EFFECTS.each_ref().map(|effect| effect.title).join("\n").as_bytes());
+    }
+    TITLES.with(Vec::as_ptr)
+}
+
+fn with_length(bytes: &[u8]) -> Vec<u8> {
+    [&(bytes.len() as u32).to_le_bytes()[..], bytes].concat()
+}
+
 /// The buffer for the pictures of a film, see `encode_film`.
 #[unsafe(no_mangle)]
 pub extern "C" fn film(pictures: usize) -> *mut u8 {
@@ -260,7 +274,7 @@ pub extern "C" fn film(pictures: usize) -> *mut u8 {
 pub extern "C" fn encode_film(picture_millis: u8, max: u8, blends: bool, room: usize) -> *const u8 {
     FILM.with_borrow_mut(|film| {
         let encoded = encode_to_fit(film, &Settings { picture_millis, max, blends }, room);
-        *film = [&(encoded.len() as u32).to_le_bytes()[..], &encoded].concat();
+        *film = with_length(&encoded);
         film.as_ptr()
     })
 }
