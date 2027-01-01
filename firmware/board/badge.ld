@@ -53,7 +53,7 @@ SECTIONS
         hot_radio = .; *(.text._RNvNtCs*14badge_firmware5radio*); ASSERT(. > hot_radio, "nothing matches hot_radio");
         hot_aes = .; *(.text._RNvNtCs*14badge_firmware6crypto*); ASSERT(. > hot_aes, "nothing matches hot_aes");
         hot_memset = .; *(.text.*compiler_builtins3mem6memset*); ASSERT(. > hot_memset, "nothing matches hot_memset");
-        *(.text.memcpy .text.memset .text.*compiler_builtins3mem6memcpy*);
+        *(.text.memcpy .text.memset .text.*compiler_builtins3mem6memcpy* .text.*compiler_builtins3mem6memcmp*);
 		. = ALIGN(4); 
     } >RAM AT>FLASH
 
