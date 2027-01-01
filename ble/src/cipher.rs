@@ -2,12 +2,30 @@
 
 use crate::crypto::{Key, reversed, to_words};
 use crate::l2cap::MAX_PAYLOAD;
+use crate::link::LLID_MASK;
 use crate::radio::{Block, Radio};
 
 /// The Message Integrity Check at the end of an encrypted payload.
 pub const MIC_LEN: usize = 4;
 /// The largest payload in the air.
 pub const MAX_SEALED: usize = MAX_PAYLOAD + MIC_LEN;
+
+/// A packet that was encrypted before its time. Messages are sent in the order in which they
+/// were queued, so number, kind and length tell which one it is.
+struct Prepared {
+    number: u64,
+    llid: u8,
+    len: u8,
+    sealed: [u8; MAX_SEALED],
+}
+
+impl Prepared {
+    const NONE: Self = Self { number: u64::MAX, llid: 0, len: 0, sealed: [0; MAX_SEALED] };
+
+    fn is_for(&self, number: u64, header: u8, payload: &[u8]) -> bool {
+        self.number == number && self.llid == header & LLID_MASK && usize::from(self.len) == payload.len()
+    }
+}
 
 /// Keys and packet counters of an encrypted connection.
 pub struct Cipher {
@@ -18,6 +36,8 @@ pub struct Cipher {
     received: u64,
     /// The phone starts to encrypt first.
     pub is_sending: bool,
+    /// For packets with even and with odd numbers.
+    prepared: [Prepared; 2],
 }
 
 impl Cipher {
@@ -39,25 +59,54 @@ impl Cipher {
             sent: 0,
             received: 0,
             is_sending: false,
+            prepared: [Prepared::NONE; 2],
         }
+    }
+
+    /// Encrypts a packet before it is needed, as `seal` has little time. `ahead` is how many
+    /// others are sent before it.
+    pub fn prepare(&mut self, radio: &impl Radio, ahead: u8, llid: u8, payload: &[u8]) {
+        let number = self.sent + u64::from(ahead);
+        let slot = (number % 2) as usize;
+        if self.prepared[slot].is_for(number, llid, payload) {
+            return;
+        }
+        let mut sealed = [0; MAX_SEALED];
+        self.encrypt(radio, number, llid, payload, &mut sealed);
+        self.prepared[slot] = Prepared { number, llid, len: payload.len() as u8, sealed };
     }
 
     /// Encrypts a payload that is not empty. A packet that is sent again has to
     /// be the same as before, so only `acknowledged` moves on to the next number.
     pub fn seal<'a>(
-        &self,
+        &'a self,
         radio: &impl Radio,
         header: u8,
         payload: &[u8],
         sealed: &'a mut [u8; MAX_SEALED],
     ) -> &'a [u8] {
-        let packet = Packet { cipher: self, radio, number: self.sent, is_from_phone: false };
+        let prepared = &self.prepared[(self.sent % 2) as usize];
+        if prepared.is_for(self.sent, header, payload) {
+            return &prepared.sealed[..payload.len() + MIC_LEN];
+        }
+        self.encrypt(radio, self.sent, header, payload, sealed);
+        &sealed[..payload.len() + MIC_LEN]
+    }
+
+    fn encrypt(
+        &self,
+        radio: &impl Radio,
+        number: u64,
+        header: u8,
+        payload: &[u8],
+        sealed: &mut [u8; MAX_SEALED],
+    ) {
+        let packet = Packet { cipher: self, radio, number, is_from_phone: false };
         let len = payload.len();
         sealed[..len].copy_from_slice(payload);
         let mic = packet.mic(header, payload);
         packet.apply_key_stream(&mut sealed[..len]);
         sealed[len..len + MIC_LEN].copy_from_slice(&mic);
-        &sealed[..len + MIC_LEN]
     }
 
     pub fn acknowledged(&mut self) {
@@ -91,6 +140,8 @@ struct Packet<'a, R> {
     is_from_phone: bool,
 }
 
+/// Written without iterators over chunks: the compiler, which optimizes for size, would leave
+/// them as functions in the flash and call them for every byte. That makes a reply too slow.
 impl<R: Radio> Packet<'_, R> {
     /// Encrypts a block with the nonce of Part E 2.1 in its middle.
     fn encrypt_nonce(&self, flags: u8, last: u16) -> Block {
@@ -103,12 +154,14 @@ impl<R: Radio> Packet<'_, R> {
     }
 
     fn apply_key_stream(&self, payload: &mut [u8]) {
-        for (piece, i) in payload.chunks_mut(16).zip(1..) {
-            for (bytes, key) in piece.chunks_mut(4).zip(self.encrypt_nonce(0x01, i)) {
-                for (byte, key) in bytes.iter_mut().zip(key.to_le_bytes()) {
-                    *byte ^= key;
-                }
+        let mut number = 1;
+        let mut key = [0; 4];
+        for (i, byte) in payload.iter_mut().enumerate() {
+            if i % 16 == 0 {
+                key = self.encrypt_nonce(0x01, number);
+                number += 1;
             }
+            *byte ^= (key[i / 4 % 4] >> (i % 4 * 8)) as u8;
         }
     }
 
@@ -119,15 +172,13 @@ impl<R: Radio> Packet<'_, R> {
         let key = &self.cipher.session_key;
         let mut state = self.encrypt_nonce(0x49, payload.len() as u16);
         state[0] ^= u32::from_le_bytes([0, 1, header & AUTHENTICATED_HEADER_BITS, 0]);
-        state = self.radio.encrypt(key, &state);
-        for piece in payload.chunks(16) {
-            for (word, bytes) in state.iter_mut().zip(piece.chunks(4)) {
-                let mut padded = [0; 4];
-                padded[..bytes.len()].copy_from_slice(bytes);
-                *word ^= u32::from_le_bytes(padded);
+        for (i, &byte) in payload.iter().enumerate() {
+            if i % 16 == 0 {
+                state = self.radio.encrypt(key, &state);
             }
-            state = self.radio.encrypt(key, &state);
+            state[i / 4 % 4] ^= u32::from(byte) << (i % 4 * 8);
         }
+        state = self.radio.encrypt(key, &state);
         (state[0] ^ self.encrypt_nonce(0x01, 0)[0]).to_le_bytes()
     }
 }

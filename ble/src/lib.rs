@@ -76,6 +76,7 @@ pub struct Advert {
     pub rssi: i8,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is no heap, and only one state")]
 enum State {
     Off,
     Scanning {

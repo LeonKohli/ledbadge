@@ -11,7 +11,7 @@ use aes::{
 use badge_ble::{Beacon, Ble, Block, Channel, KeyPair, KeyResult, KeyTask, Mode, Radio, Time};
 use ccm::aead::{Aead, Payload};
 use cmac::Mac;
-use std::collections::VecDeque;
+use std::{cell::Cell, collections::VecDeque};
 
 type Ccm = ccm::Ccm<Aes128, ccm::consts::U4, ccm::consts::U13>;
 
@@ -63,6 +63,12 @@ struct Air {
     alarm: Option<u32>,
     channel: Option<Channel>,
     doing: Doing,
+    /// How many blocks were encrypted since the last packet arrived.
+    encryptions: Cell<u32>,
+    /// The last reply had to be encrypted first, so it came late.
+    was_late: bool,
+    /// The phone ignores such replies.
+    is_strict: bool,
 }
 
 impl Radio for Air {
@@ -86,6 +92,7 @@ impl Radio for Air {
 
     fn reply(&mut self, header: [u8; 2], payload: &[u8]) {
         assert_eq!(self.doing, Doing::Listening, "a reply without a packet before it");
+        self.was_late = self.encryptions.get() > 0;
         self.doing = Doing::Sending([&header, payload].concat());
     }
 
@@ -104,6 +111,7 @@ impl Radio for Air {
     }
 
     fn encrypt(&self, key: &Block, block: &Block) -> Block {
+        self.encryptions.set(self.encryptions.get() + 1);
         let bytes = |words: &Block| words.map(u32::to_le_bytes).as_flattened().try_into().unwrap();
         let encrypted = aes(&bytes(key), bytes(block));
         std::array::from_fn(|i| u32::from_le_bytes(*encrypted[i * 4..].first_chunk().unwrap()))
@@ -124,7 +132,16 @@ impl Badge {
     /// Starts a second before the radio's clock wraps around.
     fn new(mode: Mode) -> Self {
         let now = SECOND.wrapping_neg();
-        let air = Air { random: 0, now, alarm: None, channel: None, doing: Doing::Nothing };
+        let air = Air {
+            random: 0,
+            now,
+            alarm: None,
+            channel: None,
+            doing: Doing::Nothing,
+            encryptions: Cell::new(0),
+            was_late: false,
+            is_strict: false,
+        };
         let mut badge = Self { ble: Ble::new(), air };
         badge.ble.restore(&mut badge.air, UNIQUE, None);
         badge.ble.set_mode(&mut badge.air, mode);
@@ -195,6 +212,7 @@ impl Badge {
         self.wait_until(self.air.now.wrapping_add(airtime(pdu.len() - 2)));
         assert_eq!(self.air.doing, Doing::Listening, "it gave up in the middle of a packet");
         let at = self.air.now();
+        self.air.encryptions.set(0);
         self.ble.received(&mut self.air, at, is_intact.then_some(pdu), -50);
         let Doing::Sending(reply) = self.air.doing.clone() else { return None };
         self.wait_until(self.air.now.wrapping_add(T_IFS));
@@ -383,7 +401,7 @@ impl Phone {
             }
             let pdu = [&[header, body.len() as u8], &body[..]].concat();
             let Some(reply) = badge.hear(&pdu, !self.luck.is_lost()) else { break };
-            if self.luck.is_lost() {
+            if self.luck.is_lost() || badge.air.is_strict && badge.air.was_late {
                 break;
             }
             if (reply[0] >> 2 & 1 != 0) != self.transmit_seq_num {
@@ -719,6 +737,18 @@ fn follows_when_the_phone_changes_channels_and_times() {
     phone.interval = u32::from(interval) * STEP;
     phone.hold_events(&mut badge, 100);
     assert!(badge.ble.is_connected());
+}
+
+/// As iPhones and Macs do, unlike Android and Linux.
+#[test]
+fn pairs_and_answers_when_the_phone_ignores_late_replies() {
+    let mut badge = Badge::new(Mode::Pairing);
+    let mut phone = Phone::connect(&mut badge, 0);
+    badge.air.is_strict = true;
+    phone.pair(&mut badge, SECURE, true).unwrap();
+    for n in 0..20 {
+        assert_eq!(phone.ask(&mut badge, &[0x0A, 3, 0])[0], 0x0B, "request {n}");
+    }
 }
 
 #[test]

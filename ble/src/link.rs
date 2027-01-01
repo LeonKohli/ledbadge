@@ -20,7 +20,7 @@ const DEFAULT_MAX_PAYLOAD: usize = 27;
 /// The first header byte of a data packet, Core Vol 6 Part B 2.4: the LLID, the
 /// sequence number (SN), the next expected sequence number (NESN) and whether
 /// the sender has more data (MD).
-const LLID_MASK: u8 = 0b11;
+pub const LLID_MASK: u8 = 0b11;
 const NESN_SHIFT: u8 = 2;
 const SN_SHIFT: u8 = 3;
 const MD: u8 = 1 << 4;

@@ -135,7 +135,19 @@ impl Connection {
         if !self.has_requested_interval && is_settled {
             self.has_requested_interval = l2cap.request_short_interval();
         }
-        self.advance() && self.wait_for_event(radio)
+        if !self.advance() || !self.wait_for_event(radio) {
+            return false;
+        }
+        // The pause is long enough to encrypt. Macs and iPhones ignore a reply that comes a little
+        // late. Without this, the same happens in every event until the connection is lost.
+        if let Some(cipher) = self.cipher.as_mut().filter(|cipher| cipher.is_sending) {
+            for (fragment, ahead) in l2cap.upcoming(self.max_payload).into_iter().zip(0..) {
+                if let Some((llid, payload)) = fragment {
+                    cipher.prepare(radio, ahead, llid as u8, payload);
+                }
+            }
+        }
+        true
     }
 
     /// Sets the alarm for the next event that can still be reached. Returns

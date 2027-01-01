@@ -44,6 +44,10 @@ impl<T: Copy, const N: usize> Queue<T, N> {
         (self.len > 0).then(|| &mut self.items[self.first % N])
     }
 
+    pub fn get(&self, position: usize) -> Option<&T> {
+        (position < self.len).then(|| &self.items[(self.first + position) % N])
+    }
+
     pub fn pop(&mut self) -> Option<T> {
         let item = *self.front()?;
         self.first = (self.first + 1) % N;

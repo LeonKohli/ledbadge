@@ -161,6 +161,34 @@ impl L2cap {
         Fragment { llid, payload: &rest[..len], is_more_waiting: len < rest.len() || are_others_waiting }
     }
 
+    /// The fragments that probably come next: the one that `next_fragment` returns, and the one
+    /// after it if the phone has to acknowledge the first before.
+    pub fn upcoming(&self, max_len: usize) -> [Option<(Llid, &[u8])>; 2] {
+        if self.is_paused {
+            return [None, None];
+        }
+        let fragment = |position: usize, start: usize, len: usize| {
+            let message = self.outgoing.get(position)?;
+            let rest = message.bytes.get(start..usize::from(message.len))?;
+            let payload = &rest[..rest.len().min(len)];
+            let llid = match message {
+                Message { is_ll_control: true, .. } => Llid::Control,
+                _ if start == 0 => Llid::Start,
+                _ => Llid::Continuation,
+            };
+            (!payload.is_empty()).then_some((llid, payload))
+        };
+        let start = self.outgoing.get(0).map_or(0, |message| message.acknowledged.into());
+        match self.in_flight {
+            None | Some(0) => [fragment(0, start, max_len), None],
+            Some(len) => {
+                let len = usize::from(len);
+                let after = fragment(0, start + len, max_len).or_else(|| fragment(1, 0, max_len));
+                [fragment(0, start, len), after]
+            }
+        }
+    }
+
     /// The phone has received the last fragment. Returns true unless that was
     /// empty.
     pub fn acknowledged(&mut self) -> bool {
