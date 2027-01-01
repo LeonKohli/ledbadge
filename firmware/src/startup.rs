@@ -80,21 +80,33 @@ extern "C" fn start() -> ! {
     )
 }
 
+/// The processor saves the registers that a function may change, and `mret` restores them. This
+/// works two levels deep: the timer may interrupt another interrupt, and nothing else may.
+macro_rules! interrupt {
+    ($work:path) => {{
+        #[unsafe(naked)]
+        #[unsafe(link_section = ".highcode.interrupt")]
+        extern "C" fn enter() -> ! {
+            naked_asm!("jal {work}", "mret", work = sym $work)
+        }
+        Vector { code: enter }
+    }};
+}
+
 #[derive(Clone, Copy)]
 union Vector {
-    interrupt: extern "riscv-interrupt-m" fn(),
-    fault: extern "C" fn() -> !,
+    code: extern "C" fn() -> !,
     number: usize,
 }
 
 #[unsafe(link_section = ".vector")]
 static VECTORS: [Vector; 36] = {
-    let mut vectors = [Vector { fault: power::restart_after_fault }; 36];
+    let mut vectors = [Vector { code: power::restart_after_fault }; 36];
     // In WCH's table too. What reads it is not documented.
     vectors[4] = Vector { number: 0xF5F9_BDA9 };
-    vectors[Interrupt::Timer0 as usize] = Vector { interrupt: leds::on_timer };
-    vectors[Interrupt::PortA as usize] = Vector { interrupt: power::on_wake_pin };
-    vectors[Interrupt::Radio as usize] = Vector { interrupt: radio::on_radio };
-    vectors[Interrupt::Usb as usize] = Vector { interrupt: usb::on_usb };
+    vectors[Interrupt::Timer0 as usize] = interrupt!(leds::on_timer);
+    vectors[Interrupt::PortA as usize] = interrupt!(power::on_wake_pin);
+    vectors[Interrupt::Radio as usize] = interrupt!(radio::on_radio);
+    vectors[Interrupt::Usb as usize] = interrupt!(usb::on_usb);
     vectors
 };

@@ -10,7 +10,7 @@
 //! If the loop hangs for half a second, the watchdog restarts the badge.
 #![no_std]
 #![no_main]
-#![feature(abi_riscv_interrupt, optimize_attribute)]
+#![feature(optimize_attribute)]
 
 mod battery;
 mod board;

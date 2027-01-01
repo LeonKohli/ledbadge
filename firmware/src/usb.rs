@@ -312,7 +312,7 @@ impl Device {
 }
 
 #[unsafe(link_section = ".highcode.on_usb")]
-pub extern "riscv-interrupt-m" fn on_usb() {
+pub extern "C" fn on_usb() {
     let flags = FLAGS.read();
     wake();
     // SAFETY: the main loop only uses it while this interrupt is off.

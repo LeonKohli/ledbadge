@@ -215,6 +215,6 @@ fn shut_down() -> ! {
 
 /// Ends the sleep in `shut_down`. All that is left to do is to clear the flag.
 #[unsafe(link_section = ".highcode.on_wake_pin")]
-pub extern "riscv-interrupt-m" fn on_wake_pin() {
+pub extern "C" fn on_wake_pin() {
     chip::clear_port_interrupt(PIN_TOP | PIN_CHARGING);
 }

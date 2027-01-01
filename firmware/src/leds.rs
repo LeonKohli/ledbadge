@@ -40,7 +40,7 @@ const MIN_FRAME_CYCLES: u32 = CYCLES_PER_SECOND / 230;
 /// Slots up to this length end by busy-waiting in the interrupt that began them.
 const BUSY_WAIT_CYCLES: u32 = 400;
 /// Time until the LEDs really change, after the timer has expired and after a busy-wait.
-const TIMER_LATENCY: u32 = 244;
+const TIMER_LATENCY: u32 = 224;
 const BUSY_WAIT_LATENCY: u32 = 28;
 /// Slots longer than this vary in length.
 const JITTER_MIN_CYCLES: u32 = 2500;
@@ -356,7 +356,7 @@ fn set_timer(cycles: u32) {
 }
 
 #[unsafe(link_section = ".highcode.on_timer")]
-pub extern "riscv-interrupt-m" fn on_timer() {
+pub extern "C" fn on_timer() {
     TIMER_FLAGS.write(IS_OVER);
     // The timer is already counting again and must not reach its old end before the right one is
     // known.
