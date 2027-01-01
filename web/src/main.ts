@@ -9,7 +9,7 @@ import { growFur } from "./fur.ts";
 import { initHome, refreshHome, showingAtHome } from "./home.ts";
 import { Leds } from "./leds.ts";
 import { loadFonts } from "./name.ts";
-import { type Button, describeError } from "./protocol.ts";
+import { type Button, describeError, isNewer } from "./protocol.ts";
 import { sceneOf } from "./scenes.ts";
 import { change, hasUserContent, notifyChange, onChange, restore, show, showing, state } from "./state.ts";
 import { type Content, desiredContent, type Known, readStored, Sync } from "./sync.ts";
@@ -167,7 +167,10 @@ function describeConnection(): string {
       const { progress } = connection;
       if (progress instanceof Error) return `${describeError(progress)}.`;
       if (typeof progress === "number") return `Sending film, ${Math.floor(progress * 100)} %`;
-      return progress === "waiting" ? "Sending" : "Saved on your badge";
+      if (progress === "waiting") return "Sending";
+      const isOutdated = isNewer(version, connection.hello.version);
+      // An older firmware stores what it does not know, but cannot show it.
+      return isOutdated ? "Saved. Update your badge to see everything" : "Saved on your badge";
     }
   }
 }
