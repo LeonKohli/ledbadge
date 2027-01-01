@@ -1,4 +1,4 @@
-import { connection, press, screen } from "./device.ts";
+import { connection, onConnection, press, screen } from "./device.ts";
 import { button, choice, h, toast } from "./dom.ts";
 import { film } from "./film.ts";
 import { type Leds, toLight } from "./leds.ts";
@@ -451,6 +451,14 @@ function appControls(panel: Leds, top: string, side: string): HTMLElement {
     }
     panel.override = null;
   };
-  if (connection.kind === "connected") setTimeout(() => void copyScreen(), APP_START_MILLIS);
+  const copySoon = (): void => void setTimeout(() => void copyScreen(), APP_START_MILLIS);
+  let { kind } = connection;
+  if (kind === "connected") copySoon();
+  const stop = onConnection(() => {
+    if (!controls.isConnected) return stop();
+    const isBack = connection.kind === "connected" && kind !== "connected";
+    ({ kind } = connection);
+    if (isBack) copySoon();
+  });
   return controls;
 }
