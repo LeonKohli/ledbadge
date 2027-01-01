@@ -86,6 +86,8 @@ export async function connect(transport: Transport, ask: Questions, showsName: b
     await badge.setTime(new Date());
     const stored = await readStored(badge);
     await mergeStored(stored, ask);
+    // The placeholder is nobody's name, so a badge without a name does not get it.
+    if (!stored.name[0] && !hasOwnName()) stored.name = desiredContent().name ?? stored.name;
     if (isClosed()) throw new Error(CONNECTION_LOST);
     if (showsName) show({ name: true });
     // The badge cannot tell what it shows. Assuming that it matches leaves the
