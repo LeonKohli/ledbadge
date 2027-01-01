@@ -1,4 +1,4 @@
-Fire: y>9?random(x+t*99)*1.4:(last(x-1,y+1)+last(x,y+1)*2+last(x+1,y+1))/4.6-random(i+t*77)*.15
+Fire: y>9?.5+.7*sin(x/3+sin(t*2)*3)*sin(x/5-t*3)+random(x+t*99)*.4:(last(x-1,y+1)+last(x,y+1)*2+last(x+1,y+1))/4.05-random(i+t*77)*.14
 Rings: sin(t*2+hypot(x-22,y-5)/2)
 Plasma: (sin(x/4+t)+sin(y/2+t*1.3)+sin((x+y)/5-t))*.6-.1
 Rain: max(last(x,y)-.05,y==floor((t*(5+random(x)*9)+random(x)*50)%20))
