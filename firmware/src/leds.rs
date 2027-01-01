@@ -14,8 +14,9 @@
 //!
 //! All LEDs of a group share the current of one pin. The more are lit, the less each one gets:
 //! about 1 / (n + SHARED_LOAD). The time is stretched by the same factor, so a pixel looks the
-//! same whatever is lit next to it. A picture with few lit pixels therefore takes less time,
-//! repeats more often and is brighter, until MIN_FRAME_CYCLES limits it.
+//! same whatever is lit next to it. A picture with few lit pixels therefore takes less time. Up to
+//! STEADY_MAX the rest of the frame is dark. Above, such a picture repeats more often and is
+//! brighter, until MIN_FRAME_CYCLES limits it.
 #![expect(unsafe_code, reason = "an interrupt shares the frames")]
 
 use crate::{
@@ -37,6 +38,11 @@ const SHARED_LOAD: u32 = 5;
 /// which is 114 frames per second at 60 MHz.
 const UNIT_CYCLES: u32 = 7;
 const MIN_FRAME_CYCLES: u32 = CYCLES_PER_SECOND / 230;
+/// Up to this brightness a frame has a fixed length, of which three make one picture. So every
+/// picture is shown for the same time, and there is time for finer steps of brightness. Brighter,
+/// a frame with all LEDs lit would take longer.
+const STEADY_MAX: u8 = 140;
+const STEADY_CYCLES: u32 = CYCLES_PER_SECOND / 150;
 /// Slots up to this length end by busy-waiting in the interrupt that began them.
 const BUSY_WAIT_CYCLES: u32 = 400;
 /// Time until the LEDs really change, after the timer has expired and after a busy-wait.
@@ -102,10 +108,12 @@ struct Frame {
     /// May have ALTERNATES.
     group: [u8; MAX_SLOTS],
     len: u8,
+    /// When to show it first, if its length is fixed.
+    begins_at: Option<u32>,
 }
 
 impl Frame {
-    const EMPTY: Self = Self { low: [0; _], cycles: [0; _], group: [0; _], len: 0 };
+    const EMPTY: Self = Self { low: [0; _], cycles: [0; _], group: [0; _], len: 0, begins_at: None };
 
     /// `weight` is the time for one LED, in multiples of bit 1.
     #[inline(never)]
@@ -121,8 +129,8 @@ impl Frame {
 }
 
 /// A double buffer. The interrupt reads the frame `SHOWN`. The main loop fills the other one, but
-/// only while `PENDING` is false, and then sets it. At the end of a frame the interrupt swaps
-/// them and clears `PENDING`.
+/// only while `PENDING` is false, and then sets it. At the end of a frame, and once it is time for
+/// the other one, the interrupt swaps them and clears `PENDING`.
 static FRAMES: [Shared<Frame>; 2] = [const { Shared::new(Frame::EMPTY) }; 2];
 static SHOWN: AtomicU8 = AtomicU8::new(0);
 static PENDING: AtomicBool = AtomicBool::new(false);
@@ -215,10 +223,11 @@ fn add_group(frame: &mut Frame, group: usize, columns: &[[u8; HEIGHT]; 2], scale
 }
 
 /// Levels from 0 to 255 are perceptually even steps and are scaled down so that 255 becomes
-/// `max`. Drops the picture if the previous one has not been shown yet.
+/// `max`. Drops the picture if the previous one has not been shown yet. It should appear when
+/// `chip::short_cycles` is `begins_at`.
 #[inline(never)]
 #[optimize(speed)]
-pub fn show(levels: &Levels, max: u8) {
+pub fn show(levels: &Levels, max: u8, begins_at: u32) {
     /// Only the main loop uses it.
     static LAST: Shared<(Levels, u8)> = Shared::new(([[0; HEIGHT]; WIDTH], 0));
 
@@ -234,8 +243,14 @@ pub fn show(levels: &Levels, max: u8) {
     // SAFETY: the interrupt does not read this frame while PENDING is false.
     let frame = unsafe { &mut *FRAMES[usize::from(SHOWN.load(Relaxed) ^ 1) % 2].get() };
     frame.len = 0;
+    let mut scale = u32::from(max) * u32::from(max);
+    frame.begins_at = (max <= STEADY_MAX).then_some(begins_at);
+    if frame.begins_at.is_some() {
+        // Lit longer, as the frame is longer.
+        scale = scale * (STEADY_CYCLES / 1000) / (MIN_FRAME_CYCLES / 1000);
+    }
     for (group, columns) in levels.as_chunks().0.iter().enumerate() {
-        add_group(frame, group, columns, u32::from(max) * u32::from(max));
+        add_group(frame, group, columns, scale);
     }
     // The interrupt may read the frame as soon as PENDING is set.
     compiler_fence(SeqCst);
@@ -252,11 +267,24 @@ struct Player {
     round: u32,
     /// How long the current frame has taken so far.
     frame_cycles: u32,
+    /// When the next frame begins, while their length is fixed.
+    next_at: u32,
+    /// Whether the prepared slot is the one that waits for that.
+    is_waiting: bool,
     random: u16,
 }
 
-static PLAYER: Shared<Player> =
-    Shared::new(Player { high: 0, low: 0, cycles: 0, slot: 0, round: 0, frame_cycles: 0, random: 0xACE1 });
+static PLAYER: Shared<Player> = Shared::new(Player {
+    high: 0,
+    low: 0,
+    cycles: 0,
+    slot: 0,
+    round: 0,
+    frame_cycles: 0,
+    next_at: 0,
+    is_waiting: false,
+    random: 0xACE1,
+});
 
 impl Player {
     /// From 0 to 255. Without jitter, the LEDs can switch in step with the radio events for
@@ -275,6 +303,32 @@ impl Player {
         group & ALTERNATES == 0 || (self.round ^ u32::from(group)) & 1 == 1
     }
 
+    /// Whether the next frame can be this one. Moves `next_at` to the time at which it should begin,
+    /// if that is near.
+    #[inline(always)]
+    fn is_time_for(&mut self, frame: &Frame) -> bool {
+        let Some(begins_at) = frame.begins_at else { return true };
+        let ahead = begins_at.wrapping_sub(self.next_at).cast_signed();
+        if ahead.unsigned_abs() <= STEADY_CYCLES / 2 {
+            self.next_at = begins_at;
+        }
+        ahead <= (STEADY_CYCLES / 2).cast_signed()
+    }
+
+    /// How long to stay dark until the next frame.
+    #[inline(always)]
+    fn wait(&mut self) -> u32 {
+        let now = chip::short_cycles();
+        let rest = self.next_at.wrapping_sub(now);
+        // `is_time_for` adds up to half a frame.
+        if rest > 2 * STEADY_CYCLES {
+            // It is over: something took longer than a frame.
+            self.next_at = now;
+            return BUSY_WAIT_CYCLES;
+        }
+        rest.max(BUSY_WAIT_CYCLES) + self.jitter()
+    }
+
     /// Prepares the next slot, or a dark one to fill up a short frame.
     #[inline(never)]
     fn prepare_next(&mut self) {
@@ -291,10 +345,17 @@ impl Player {
             self.slot = 0;
             self.frame_cycles = 0;
             self.round = self.round.wrapping_add(1);
-            if PENDING.load(Relaxed) {
+            self.next_at = self.next_at.wrapping_add(STEADY_CYCLES);
+            if PENDING.load(Relaxed) && self.is_time_for(pending_frame()) {
                 SHOWN.store(SHOWN.load(Relaxed) ^ 1, Relaxed);
                 PENDING.store(false, Relaxed);
                 frame = shown_frame();
+            }
+            if frame.begins_at.is_some() {
+                self.high = 0;
+                self.low = 0;
+                self.is_waiting = true;
+                return;
             }
             // If the first slot is not due, a dark one goes first, and the next call looks for
             // one that is.
@@ -322,6 +383,13 @@ impl Player {
 fn shown_frame() -> &'static Frame {
     // SAFETY: only for the interrupt, and the main loop writes to the other frame.
     unsafe { &*FRAMES[usize::from(SHOWN.load(Relaxed)) % 2].get() }
+}
+
+/// Only while `PENDING` is true.
+#[inline(always)]
+fn pending_frame() -> &'static Frame {
+    // SAFETY: only for the interrupt, and the main loop leaves the frame alone while it is pending.
+    unsafe { &*FRAMES[usize::from(SHOWN.load(Relaxed) ^ 1) % 2].get() }
 }
 
 const TIMER_CONTROL: Register<u8> = Register::at(0x4000_2000);
@@ -359,6 +427,11 @@ pub extern "C" fn on_timer() {
         return;
     }
     light(player.high, player.low);
+    if core::mem::take(&mut player.is_waiting) {
+        set_timer(player.wait());
+        player.prepare_next();
+        return;
+    }
     let is_short = player.cycles <= BUSY_WAIT_CYCLES;
     if is_short {
         let began_at = chip::short_cycles();

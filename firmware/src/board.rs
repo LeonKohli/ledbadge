@@ -81,7 +81,9 @@ impl Board {
     }
 
     pub fn show(&mut self, levels: &Levels, max: u8) {
-        leds::show(levels, max);
+        // `now` is the middle of the 20 ms in which it is drawn. It is shown after them.
+        let begins_at = self.now.wrapping_add(10).wrapping_mul(chip::CYCLES_PER_MILLI);
+        leds::show(levels, max, begins_at);
     }
 
     pub fn button(&mut self) -> Option<Button> {
