@@ -2,6 +2,7 @@
 #![expect(unsafe_code, reason = "reads the flash, and copies code into the RAM")]
 
 use crate::{
+    FRAME_MILLIS,
     battery::{self, Battery},
     buttons::Buttons,
     chip,
@@ -81,8 +82,8 @@ impl Board {
     }
 
     pub fn show(&mut self, levels: &Levels, max: u8) {
-        // `now` is the middle of the 20 ms in which it is drawn. It is shown after them.
-        let begins_at = self.now.wrapping_add(10).wrapping_mul(chip::CYCLES_PER_MILLI);
+        // `now` is the middle of the time in which it is drawn. It is shown after that.
+        let begins_at = self.now.wrapping_add(FRAME_MILLIS / 2).wrapping_mul(chip::CYCLES_PER_MILLI);
         leds::show(levels, max, begins_at);
     }
 
@@ -150,7 +151,7 @@ impl Platform for Board {
     fn load(&mut self, overlay: Overlay) {
         unsafe extern "C" {
             /// From the linker script: where each overlay lies in the flash, and the end.
-            static overlays: [*const u8; 9];
+            static overlays: [*const u8; Overlay::COUNT + 1];
             static mut overlay_ram: [u8; 0];
         }
         if self.overlay == Some(overlay) {

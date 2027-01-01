@@ -20,7 +20,11 @@
 #![expect(unsafe_code, reason = "an interrupt shares the frames")]
 
 use crate::{
-    chip::{self, CYCLES_PER_SECOND, Interrupt, PORT_A, PORT_B, Port, Priority, Register, Shared},
+    FRAME_MILLIS,
+    chip::{
+        self, CYCLES_PER_MILLI, CYCLES_PER_SECOND, Interrupt, PORT_A, PORT_B, Port, Priority, Register,
+        Shared,
+    },
     radio,
 };
 use badge_core::{HEIGHT, Levels, WIDTH};
@@ -39,10 +43,10 @@ const SHARED_LOAD: u32 = 5;
 const UNIT_CYCLES: u32 = 7;
 const MIN_FRAME_CYCLES: u32 = CYCLES_PER_SECOND / 230;
 /// Up to this brightness a frame has a fixed length, of which three make one picture. So every
-/// picture is shown for the same time, and there is time for finer steps of brightness. Brighter,
-/// a frame with all LEDs lit would take longer.
+/// picture is shown for the same time, and there is time for finer steps of brightness. Of the
+/// steps in core/src/settings.rs, only the brightest can need longer frames.
 const STEADY_MAX: u8 = 140;
-const STEADY_CYCLES: u32 = CYCLES_PER_SECOND / 150;
+const STEADY_CYCLES: u32 = FRAME_MILLIS * CYCLES_PER_MILLI / 3;
 /// Slots up to this length end by busy-waiting in the interrupt that began them.
 const BUSY_WAIT_CYCLES: u32 = 400;
 /// Time until the LEDs really change, after the timer has expired and after a busy-wait.
@@ -198,7 +202,7 @@ fn add_group(frame: &mut Frame, group: usize, columns: &[[u8; HEIGHT]; 2], scale
         for (y, &level) in column.iter().enumerate() {
             let level = u32::from(level);
             // Squared, as the eye sees about the square root of the light. sim/src/lib.rs
-            // calculates the same.
+            // does the same, without the finer steps up to STEADY_MAX.
             let amount = level.wrapping_mul(level).wrapping_mul(scale).wrapping_add(0x80_0000) >> 24;
             if amount == 0 {
                 continue;
@@ -303,24 +307,12 @@ impl Player {
         group & ALTERNATES == 0 || (self.round ^ u32::from(group)) & 1 == 1
     }
 
-    /// Whether the next frame can be this one. Moves `next_at` to the time at which it should begin,
-    /// if that is near.
-    #[inline(always)]
-    fn is_time_for(&mut self, frame: &Frame) -> bool {
-        let Some(begins_at) = frame.begins_at else { return true };
-        let ahead = begins_at.wrapping_sub(self.next_at).cast_signed();
-        if ahead.unsigned_abs() <= STEADY_CYCLES / 2 {
-            self.next_at = begins_at;
-        }
-        ahead <= (STEADY_CYCLES / 2).cast_signed()
-    }
-
     /// How long to stay dark until the next frame.
     #[inline(always)]
     fn wait(&mut self) -> u32 {
         let now = chip::short_cycles();
         let rest = self.next_at.wrapping_sub(now);
-        // `is_time_for` adds up to half a frame.
+        // `swap_when_due` adds up to half a frame.
         if rest > 2 * STEADY_CYCLES {
             // It is over: something took longer than a frame.
             self.next_at = now;
@@ -329,43 +321,22 @@ impl Player {
         rest.max(BUSY_WAIT_CYCLES) + self.jitter()
     }
 
-    /// Prepares the next slot, or a dark one to fill up a short frame.
+    /// Prepares the next slot, or a dark one between two frames.
     #[inline(never)]
     fn prepare_next(&mut self) {
-        let mut frame = shown_frame();
+        let frame = shown_frame();
         while self.slot < usize::from(frame.len) && !self.is_due(frame.group[self.slot % MAX_SLOTS]) {
             self.slot += 1;
         }
-        if self.slot >= usize::from(frame.len) {
-            let rest = if self.frame_cycles + BUSY_WAIT_CYCLES < MIN_FRAME_CYCLES {
-                MIN_FRAME_CYCLES - self.frame_cycles
-            } else {
-                0
-            };
-            self.slot = 0;
-            self.frame_cycles = 0;
-            self.round = self.round.wrapping_add(1);
-            self.next_at = self.next_at.wrapping_add(STEADY_CYCLES);
-            if PENDING.load(Relaxed) && self.is_time_for(pending_frame()) {
-                SHOWN.store(SHOWN.load(Relaxed) ^ 1, Relaxed);
-                PENDING.store(false, Relaxed);
-                frame = shown_frame();
-            }
-            if frame.begins_at.is_some() {
-                self.high = 0;
-                self.low = 0;
-                self.is_waiting = true;
-                return;
-            }
-            // If the first slot is not due, a dark one goes first, and the next call looks for
-            // one that is.
-            if rest > 0 || frame.len == 0 || !self.is_due(frame.group[0]) {
-                self.high = 0;
-                self.low = 0;
-                self.cycles = rest + BUSY_WAIT_CYCLES + self.jitter();
-                return;
-            }
+        if self.slot < usize::from(frame.len) {
+            self.prepare_slot(frame);
+        } else {
+            self.finish_frame();
         }
+    }
+
+    #[inline(always)]
+    fn prepare_slot(&mut self, frame: &Frame) {
         let slot = self.slot % MAX_SLOTS;
         self.high = 1 << LED_PINS[usize::from(frame.group[slot] & !ALTERNATES) % PINS];
         self.low = frame.low[slot];
@@ -376,6 +347,39 @@ impl Player {
         }
         self.frame_cycles += self.cycles;
         self.slot += 1;
+    }
+
+    /// Goes on to the next frame, and stays dark until it begins.
+    #[inline(always)]
+    fn finish_frame(&mut self) {
+        let rest = MIN_FRAME_CYCLES.saturating_sub(self.frame_cycles);
+        self.slot = 0;
+        self.frame_cycles = 0;
+        self.round = self.round.wrapping_add(1);
+        self.next_at = self.next_at.wrapping_add(STEADY_CYCLES);
+        if PENDING.load(Relaxed) {
+            self.swap_when_due();
+        }
+        self.high = 0;
+        self.low = 0;
+        self.is_waiting = shown_frame().begins_at.is_some();
+        self.cycles = rest.max(BUSY_WAIT_CYCLES) + self.jitter();
+    }
+
+    /// Shows the pending frame next, unless it is for later.
+    #[inline(always)]
+    fn swap_when_due(&mut self) {
+        const TOLERANCE: i32 = (STEADY_CYCLES / 2).cast_signed();
+        let begins_at = pending_frame().begins_at.unwrap_or(self.next_at);
+        let ahead = begins_at.wrapping_sub(self.next_at).cast_signed();
+        if ahead > TOLERANCE {
+            return;
+        }
+        if ahead >= -TOLERANCE {
+            self.next_at = begins_at;
+        }
+        SHOWN.store(SHOWN.load(Relaxed) ^ 1, Relaxed);
+        PENDING.store(false, Relaxed);
     }
 }
 

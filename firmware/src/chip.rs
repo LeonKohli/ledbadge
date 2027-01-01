@@ -201,17 +201,14 @@ pub fn short_cycles() -> u32 {
     SYSTICK_COUNT[0].read()
 }
 
-/// Since the start, modulo 2^32. In halves, because the processor divides only 32 bits, and a
-/// 64-bit division is a slow function in the flash.
+/// Since the start, modulo 2^32. A long division with 16 bits at a time, because the processor
+/// divides only 32 bits, and a 64-bit division is a slow function in the flash.
 pub fn millis() -> u32 {
-    const MILLIS_PER_HIGH: u32 = ((1 << 32) / CYCLES_PER_MILLI as u64) as u32;
-    const REST_PER_HIGH: u32 = ((1 << 32) % CYCLES_PER_MILLI as u64) as u32;
     let cycles = cycles();
-    // The result repeats after this many wraps, and the sum below fits 32 bits.
     let high = (cycles >> 32) as u32 % CYCLES_PER_MILLI;
-    let low = cycles as u32;
-    let rest = (high * REST_PER_HIGH + low % CYCLES_PER_MILLI) / CYCLES_PER_MILLI;
-    (high * MILLIS_PER_HIGH).wrapping_add(low / CYCLES_PER_MILLI).wrapping_add(rest)
+    let middle = high << 16 | (cycles >> 16) as u32 & 0xffff;
+    let low = (middle % CYCLES_PER_MILLI) << 16 | cycles as u32 & 0xffff;
+    ((middle / CYCLES_PER_MILLI) << 16) | (low / CYCLES_PER_MILLI)
 }
 
 pub fn wait_micros(micros: u32) {

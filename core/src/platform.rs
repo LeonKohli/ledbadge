@@ -88,6 +88,10 @@ pub enum Overlay {
     Fields,
 }
 
+impl Overlay {
+    pub const COUNT: usize = Self::Fields as usize + 1;
+}
+
 /// What the badge needs from the hardware. The firmware, the simulator and the
 /// tests each implement it.
 pub trait Platform {
