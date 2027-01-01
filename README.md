@@ -81,7 +81,9 @@ did. `cargo install --path cli` installs the command.
 
 ## Development
 
-[Nix](https://nixos.org/download/) provides all tools:
+[Nix](https://nixos.org/download/) provides all tools on Linux, WSL and Macs with
+Apple silicon, once its
+[flakes are enabled](https://wiki.nixos.org/wiki/Flakes#Setup):
 
 ```sh
 nix develop    # open a shell with Rust, the RISC-V compiler, Bun and just
@@ -102,7 +104,25 @@ just web       # serve the web app on http://localhost:4040
 
 The app and the badge exchange the packets described in
 [`protocol.rs`](core/src/protocol.rs), whether over USB, Bluetooth or in the
-preview. To publish a release, push a tag that matches the version in
+preview.
+
+Most changes need neither a badge nor knowledge of the chip: `just web` shows
+them in the browser, and for `core` alone, plain Rust with
+`cargo test -p badge-core` is enough.
+
+| To add | Start in |
+| --- | --- |
+| a pattern | a line in [`patterns.txt`](core/src/patterns.txt) |
+| an effect | [`effect.rs`](core/src/effect.rs) |
+| an app for the menu | [`apps/mod.rs`](core/src/apps/mod.rs) |
+| a function for formulas | [`pattern.rs`](core/src/pattern.rs) |
+| a command | [`protocol.rs`](core/src/protocol.rs) and [`protocol.ts`](web/src/protocol.ts) |
+
+Badges keep the numbers of scenes, menu entries and commands, so new ones go to the
+end. A pull request has to pass `just check`. Say in it whether you tried the change
+on a badge.
+
+To publish a release, push a tag that matches the version in
 `Cargo.toml`.
 
 ## Acknowledgements
