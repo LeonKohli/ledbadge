@@ -6,7 +6,7 @@
 
 use crate::apps::Context;
 use crate::canvas::FULL;
-use crate::effect::{EFFECTS, Effect};
+use crate::effect::{EFFECTS, RunningEffect};
 use crate::film::{self, Film, Source};
 use crate::pattern::Pattern;
 use crate::platform::{Overlay, Platform};
@@ -35,7 +35,7 @@ const LAST_EFFECT: u8 = FIRST_EFFECT + EFFECTS.len() as u8 - 1;
 pub enum Scene {
     Nothing,
     Pattern(Pattern),
-    Effect(Effect),
+    Effect(RunningEffect),
     Film(Film),
 }
 
@@ -43,7 +43,7 @@ impl Scene {
     pub fn load(platform: &dyn Platform, number: u8) -> Self {
         match number {
             NOTHING => Self::Nothing,
-            FIRST_EFFECT..=LAST_EFFECT => Self::Effect(Effect::new(number - FIRST_EFFECT)),
+            FIRST_EFFECT..=LAST_EFFECT => Self::Effect(RunningEffect::new(number - FIRST_EFFECT)),
             FILM if film::exists(platform) => Self::Film(Film::new(Source::Stored)),
             BAD_APPLE => Self::Film(Film::new(Source::BadApple)),
             _ => {
@@ -105,7 +105,7 @@ pub fn fade(elapsed: u32) -> u8 {
 pub fn uses_name(platform: &dyn Platform, number: u8) -> bool {
     match number {
         FIRST_PATTERN..ALL_IN_TURN => stored_patterns::uses_name(platform, number - FIRST_PATTERN),
-        FIRST_EFFECT..=LAST_EFFECT => Effect::new(number - FIRST_EFFECT).uses_name(),
+        FIRST_EFFECT..=LAST_EFFECT => EFFECTS[usize::from(number - FIRST_EFFECT)].uses_name,
         _ => false,
     }
 }
@@ -126,7 +126,7 @@ pub fn draw_title(context: &mut Context, number: u8) {
         ALL_IN_TURN => show("All"),
         FILM => show("Film"),
         BAD_APPLE => show("Apple"),
-        FIRST_EFFECT..=LAST_EFFECT => show(EFFECTS[usize::from(number - FIRST_EFFECT)].1),
+        FIRST_EFFECT..=LAST_EFFECT => show(EFFECTS[usize::from(number - FIRST_EFFECT)].title),
         _ => stored_patterns::with_title(context.platform, number - FIRST_PATTERN, show),
     }
     context.canvas.last = context.canvas.columns;

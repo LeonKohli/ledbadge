@@ -31,6 +31,8 @@ pub struct Canvas {
     /// What the effects keep between two frames. It is here because it is too
     /// big to be moved around on the stack.
     pub effect_memory: [[i16; WIDTH * HEIGHT]; 2],
+    /// How many steps an effect has calculated since its beginning.
+    pub effect_steps: u32,
 }
 
 impl Canvas {
@@ -40,6 +42,7 @@ impl Canvas {
         last: [[0; HEIGHT]; WIDTH],
         name: [[0; HEIGHT]; WIDTH],
         effect_memory: [[0; WIDTH * HEIGHT]; 2],
+        effect_steps: 0,
     };
 
     pub fn clear(&mut self) {

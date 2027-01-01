@@ -1,6 +1,6 @@
 //! Scenes that a formula cannot draw, because they need memory between frames or
-//! many steps for each pixel. The first seven change the name in the canvas, the
-//! others draw a picture of their own.
+//! many steps for each pixel. Each needs a function in one of the modules and a line in
+//! `EFFECTS`.
 //!
 //! Each module is one `Overlay`, so what it shares with another one must be inlined or
 //! lie in the RAM.
@@ -18,98 +18,70 @@ const PIXELS: usize = WIDTH * HEIGHT;
 const MIDDLE_X: i32 = WIDTH as i32 * HALF;
 const MIDDLE_Y: i32 = HEIGHT as i32 * HALF;
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Kind {
-    Ink,
-    Spin,
-    Swarm,
-    Sand,
-    Water,
-    Coral,
-    Flag,
-    Donut,
-    Tesseract,
-    Lava,
-    Julia,
-    Tunnel,
-    Chaos,
-}
-
-/// Append only: `scene.rs` derives the number of a scene from its position.
-pub static EFFECTS: [(Kind, &str); 13] = [
-    (Kind::Ink, "Ink"),
-    (Kind::Spin, "Spin"),
-    (Kind::Swarm, "Swarm"),
-    (Kind::Sand, "Sand"),
-    (Kind::Water, "Water"),
-    (Kind::Coral, "Coral"),
-    (Kind::Flag, "Flag"),
-    (Kind::Donut, "Donut"),
-    (Kind::Tesseract, "4D"),
-    (Kind::Lava, "Lava"),
-    (Kind::Julia, "Julia"),
-    (Kind::Tunnel, "Tunnel"),
-    (Kind::Chaos, "Chaos"),
-];
-
 pub struct Effect {
-    kind: Kind,
-    began_at: Option<u32>,
-    /// The number of steps since the beginning.
-    steps: u32,
+    /// For the display and the web app.
+    pub title: &'static str,
+    /// Whether the effect is made of the name, rather than a picture that can run behind it.
+    pub(crate) uses_name: bool,
+    /// The one of the module that `draw` comes from.
+    overlay: Overlay,
+    /// Gets the milliseconds since the beginning, and the name in both `Canvas::name` and
+    /// `Canvas::columns`.
+    draw: fn(&mut Canvas, u32),
 }
 
 impl Effect {
+    const fn of_name(title: &'static str, overlay: Overlay, draw: fn(&mut Canvas, u32)) -> Self {
+        Self { title, uses_name: true, overlay, draw }
+    }
+
+    const fn picture(title: &'static str, overlay: Overlay, draw: fn(&mut Canvas, u32)) -> Self {
+        Self { title, uses_name: false, overlay, draw }
+    }
+}
+
+/// Everything that the badge and the web app know about the effects. Append only: `scene.rs`
+/// derives the number of a scene from its position.
+pub static EFFECTS: [Effect; 13] = [
+    Effect::of_name("Ink", Overlay::Letters, letters::ink),
+    Effect::of_name("Spin", Overlay::Letters, letters::spin),
+    Effect::of_name("Swarm", Overlay::Letters, letters::swarm),
+    Effect::of_name("Sand", Overlay::Simulations, simulations::sand),
+    Effect::of_name("Water", Overlay::Simulations, simulations::water),
+    Effect::of_name("Coral", Overlay::Simulations, simulations::coral),
+    Effect::of_name("Flag", Overlay::Letters, letters::flag),
+    Effect::picture("Donut", Overlay::Shapes, shapes::donut),
+    Effect::picture("4D", Overlay::Shapes, shapes::tesseract),
+    Effect::picture("Lava", Overlay::Fields, fields::lava),
+    Effect::picture("Julia", Overlay::Fields, fields::julia),
+    Effect::picture("Tunnel", Overlay::Fields, fields::tunnel),
+    Effect::picture("Chaos", Overlay::Fields, fields::chaos),
+];
+
+/// An effect on the display.
+pub struct RunningEffect {
+    effect: &'static Effect,
+    began_at: Option<u32>,
+}
+
+impl RunningEffect {
     pub fn new(number: u8) -> Self {
-        let (kind, _) = EFFECTS[usize::from(number) % EFFECTS.len()];
-        Self { kind, began_at: None, steps: 0 }
+        Self { effect: &EFFECTS[usize::from(number) % EFFECTS.len()], began_at: None }
     }
 
-    /// Whether the effect is made of the name, rather than a picture that can run
-    /// behind it.
     pub fn uses_name(&self) -> bool {
-        matches!(
-            self.kind,
-            Kind::Ink | Kind::Spin | Kind::Swarm | Kind::Sand | Kind::Water | Kind::Coral | Kind::Flag
-        )
+        self.effect.uses_name
     }
 
-    /// Expects the name in both `Canvas::name` and `Canvas::columns`.
     #[inline(never)]
     pub fn draw(&mut self, platform: &mut dyn Platform, canvas: &mut Canvas, now: u32) {
-        let now = now.wrapping_sub(*self.began_at.get_or_insert_with(|| {
+        let began_at = *self.began_at.get_or_insert_with(|| {
             canvas.effect_memory.as_flattened_mut().fill(0);
+            canvas.effect_steps = 0;
             now
-        }));
-        platform.load(match self.kind {
-            Kind::Ink | Kind::Spin | Kind::Swarm | Kind::Flag => Overlay::Letters,
-            Kind::Sand | Kind::Water | Kind::Coral => Overlay::Simulations,
-            Kind::Donut | Kind::Tesseract => Overlay::Shapes,
-            Kind::Lava | Kind::Julia | Kind::Tunnel | Kind::Chaos => Overlay::Fields,
         });
-        match self.kind {
-            Kind::Ink => letters::ink(canvas, now),
-            Kind::Spin => letters::spin(canvas, now),
-            Kind::Swarm => letters::swarm(canvas, now),
-            Kind::Sand => self.sand(canvas, now),
-            Kind::Water => self.water(canvas, now),
-            Kind::Coral => self.coral(canvas, now),
-            Kind::Flag => letters::flag(canvas, now),
-            Kind::Donut => shapes::donut(canvas, now),
-            Kind::Tesseract => shapes::tesseract(canvas, now),
-            Kind::Lava => fields::lava(canvas, now),
-            Kind::Julia => fields::julia(canvas, now),
-            Kind::Tunnel => fields::tunnel(canvas, now),
-            Kind::Chaos => fields::chaos(canvas),
-        }
-    }
-
-    /// How many steps of `millis` have to be calculated, at most 2 so that the
-    /// effect does not catch up after a pause.
-    fn steps_due(&mut self, now: u32, millis: u32) -> u32 {
-        let steps = (now / millis).wrapping_sub(self.steps).min(2);
-        self.steps = now / millis;
-        steps
+        platform.load(self.effect.overlay);
+        (self.effect.draw)(canvas, now.wrapping_sub(began_at));
     }
 }
 

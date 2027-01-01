@@ -94,7 +94,7 @@ pub(super) fn tunnel(canvas: &mut Canvas, now: u32) {
 
 /// The Lorenz attractor. The memory keeps the point where it has got to.
 #[inline(never)]
-pub(super) fn chaos(canvas: &mut Canvas) {
+pub(super) fn chaos(canvas: &mut Canvas, _now: u32) {
     let mut point = [0, 1, 2].map(|i| canvas.effect_memory[0][i]).map(|v| i32::from(v) << 9);
     if point == [0; 3] {
         point = [ONE, ONE, 20 * ONE];
