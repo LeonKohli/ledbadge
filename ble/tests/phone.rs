@@ -27,6 +27,8 @@ const MICROSECOND: u32 = 2;
 const STEP: u32 = 1250 * MICROSECOND;
 /// The time between a packet and the reply to it.
 const T_IFS: u32 = 150 * MICROSECOND;
+/// How long the badge takes at most to encrypt a block, with all the work around it.
+const ENCRYPTION_TIME: u32 = 15 * MICROSECOND;
 const SECOND: u32 = 1_000_000 * MICROSECOND;
 
 fn airtime(len: usize) -> u32 {
@@ -203,7 +205,14 @@ impl Badge {
     fn finish_sending(&mut self, len: usize) {
         self.wait_until(self.air.now.wrapping_add(airtime(len)));
         let at = self.air.now();
+        self.air.encryptions.set(0);
         self.ble.sent(&mut self.air, at);
+        if self.air.doing == Doing::Nothing
+            && let Some(alarm) = self.air.alarm
+        {
+            let ends_at = self.air.now.wrapping_add(self.air.encryptions.get() * ENCRYPTION_TIME);
+            assert!(alarm.wrapping_sub(ends_at).cast_signed() > 0, "it encrypts when it should listen");
+        }
     }
 
     /// Receives a packet that starts now. Returns the reply, once it is sent.
@@ -240,14 +249,14 @@ struct Session {
     key: [u8; 16],
     vector: Vec<u8>,
     is_on: bool,
-    sent: u8,
-    received: u8,
+    sent: u32,
+    received: u32,
 }
 
 impl Session {
-    fn nonce(&self, number: u8, is_from_phone: bool) -> [u8; 13] {
-        let start = [number, 0, 0, 0, u8::from(is_from_phone) << 7];
-        [&start, &self.vector[..]].concat().try_into().unwrap()
+    fn nonce(&self, number: u32, is_from_phone: bool) -> [u8; 13] {
+        let direction = [u8::from(is_from_phone) << 7];
+        [&number.to_le_bytes()[..], &direction, &self.vector].concat().try_into().unwrap()
     }
 
     fn seal(&self, header: u8, payload: &[u8]) -> Vec<u8> {
@@ -389,7 +398,7 @@ impl Phone {
         assert_eq!(badge.air.doing, Doing::Listening, "event {}", self.event);
         let channel = Channel { index: self.channel(), access_address: ACCESS_ADDRESS, crc_init: CRC_INIT };
         assert_eq!(badge.air.channel, Some(channel), "event {}", self.event);
-        for _ in 0..6 {
+        for _ in 0..12 {
             let payload =
                 self.in_air.get_or_insert_with(|| self.outgoing.pop_front().unwrap_or(vec![1])).clone();
             let mut header = payload[0];
@@ -748,6 +757,38 @@ fn pairs_and_answers_when_the_phone_ignores_late_replies() {
     phone.pair(&mut badge, SECURE, true).unwrap();
     for n in 0..20 {
         assert_eq!(phone.ask(&mut badge, &[0x0A, 3, 0])[0], 0x0B, "request {n}");
+    }
+}
+
+#[test]
+fn listens_in_time_after_an_event_that_left_no_pause() {
+    let (mut badge, mut phone, _) = paired(0);
+    phone.ask(&mut badge, &[2, 71, 0]);
+    assert_eq!(phone.ask(&mut badge, &[0x12, 13, 0, 1, 0]), [0x13]);
+    phone.control(&[0x14, 251, 0, 0x48, 8, 251, 0, 0x48, 8]);
+    phone.hold_events(&mut badge, 20);
+    phone.max_len = 71;
+
+    let at = phone.event + 7;
+    let (interval, timeout) = (6_u16, 400_u16);
+    let times = [[0, 0], interval.to_le_bytes(), [0, 0], timeout.to_le_bytes(), at.to_le_bytes()];
+    phone.control(&[&[0, 1], times.as_flattened()].concat());
+    phone.hold_events(&mut badge, 7);
+    phone.interval = u32::from(interval) * STEP;
+    phone.hold_events(&mut badge, 3);
+
+    // Writes that the badge ignores. The first ones have every length, so that events end at all
+    // times. Enough notifications wait that the badge has something to encrypt then.
+    for len in 0..128_usize {
+        for part in [len.min(64), len.saturating_sub(64), 64, 64, 64, 64, 64, 64] {
+            phone.send(&[&[0x52, 99, 0], &vec![0; part][..]].concat());
+        }
+        for n in 0..6 {
+            badge.ble.send(&[n; 64]);
+        }
+        phone.hold_events(&mut badge, 8);
+        let arrived: Vec<u8> = phone.att_pdus().iter().map(|pdu| pdu[3]).collect();
+        assert_eq!(arrived, [0, 1, 2, 3, 4, 5], "writes of {len} bytes");
     }
 }
 

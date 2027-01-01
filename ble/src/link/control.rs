@@ -10,6 +10,9 @@ use crate::cipher::{Cipher, MAX_SEALED, MIC_LEN};
 use crate::l2cap::{L2cap, MAX_PAYLOAD};
 use crate::radio::{MICROSECOND, MILLISECOND, Radio, Time, airtime};
 
+/// More than enough time to encrypt the longest packet.
+const PREPARATION: u32 = 400 * MICROSECOND;
+
 const TIMEOUT_UNIT: u32 = 10 * MILLISECOND;
 
 /// Worst error of the badge's own clock, in ppm.
@@ -138,11 +141,12 @@ impl Connection {
         if !self.advance() || !self.wait_for_event(radio) {
             return false;
         }
-        // The pause is long enough to encrypt. Macs and iPhones ignore a reply that comes a little
-        // late. Without this, the same happens in every event until the connection is lost.
+        // Macs and iPhones ignore a reply that comes a little late. Without this, the same happens in
+        // every event until the connection is lost. But listening in time is more important.
+        let latest = self.listen_at().minus(PREPARATION);
         if let Some(cipher) = self.cipher.as_mut().filter(|cipher| cipher.is_sending) {
             for (fragment, ahead) in l2cap.upcoming(self.max_payload).into_iter().zip(0..) {
-                if let Some((llid, payload)) = fragment {
+                if let Some((llid, payload)) = fragment.filter(|_| latest.is_after(radio.now())) {
                     cipher.prepare(radio, ahead, llid as u8, payload);
                 }
             }
@@ -165,15 +169,20 @@ impl Connection {
             if self.anchor.is_after(self.last_anchor) && self.anchor.since(self.last_anchor) > timeout {
                 return false;
             }
-            let wake_at = self.anchor.minus(self.window_widening() + RX_WARMUP);
-            if wake_at.is_after(radio.now()) {
-                radio.set_alarm(wake_at);
+            let listen_at = self.listen_at();
+            if listen_at.is_after(radio.now()) {
+                radio.set_alarm(listen_at);
                 return true;
             }
             if !self.advance() {
                 return false;
             }
         }
+    }
+
+    /// When the receiver is turned on for the event at `anchor`.
+    fn listen_at(&self) -> Time {
+        self.anchor.minus(self.window_widening() + RX_WARMUP)
     }
 
     /// Moves on to the next event. Returns false if the instant of an update was
