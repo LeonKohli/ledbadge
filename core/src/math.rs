@@ -169,11 +169,16 @@ pub fn hypot(x: i32, y: i32) -> i32 {
 /// Accurate to about 0.005 radians.
 pub fn atan2(y: i32, x: i32) -> i32 {
     const PI_4: i32 = TAU / 8;
-    let (ax, ay) = (x.saturating_abs(), y.saturating_abs());
-    if ax == 0 && ay == 0 {
+    let (ax, ay) = (x.unsigned_abs(), y.unsigned_abs());
+    let (mut shorter, mut longer) = (ax.min(ay), ax.max(ay));
+    if longer == 0 {
         return 0;
     }
-    let z = div(ax.min(ay), ax.max(ay));
+    // Then one short division is enough.
+    while longer >= 1 << 16 {
+        (shorter, longer) = (shorter >> 4, longer >> 4);
+    }
+    let z = ((shorter << 16) / longer) as i32;
     let mut angle = mul(z, PI_4 + mul(ONE - z, 16_035 + mul(z, 4_345)));
     if ay > ax {
         angle = TAU / 4 - angle;
