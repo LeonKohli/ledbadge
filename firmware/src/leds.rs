@@ -53,17 +53,17 @@ const A_SHIFT: u32 = 12;
 const ALL_A: u32 = 1 << 4 | 1 << 10 | 1 << 11 | 1 << 12 | 1 << 15;
 const ALL_B: u32 = 0x3C_F3FF;
 
-const fn a(pin: u32) -> u32 {
-    1 << (pin + A_SHIFT)
+const fn a(pin: u8) -> u8 {
+    pin + A_SHIFT as u8
 }
 
-const fn b(pin: u32) -> u32 {
-    1 << pin
+const fn b(pin: u8) -> u8 {
+    pin
 }
 
-/// In the RAM, as the flash is slow to read.
+/// The bits of the pins. In the RAM, as the flash is slow to read.
 #[unsafe(link_section = ".data.pins")]
-static LED_PINS: [u32; PINS] = [
+static LED_PINS: [u8; PINS] = [
     a(15),
     b(18),
     b(0),
@@ -109,11 +109,11 @@ impl Frame {
 
     /// `weight` is the time for one LED, in multiples of bit 1.
     #[inline(never)]
-    fn add(&mut self, group: u8, lit: Lit, weight: u32) {
+    fn add(&mut self, group: u8, low: u32, weight: u32) {
         let slot = usize::from(self.len);
         if slot < MAX_SLOTS {
-            self.low[slot] = lit.low;
-            self.cycles[slot] = ((lit.count + SHARED_LOAD) * UNIT_CYCLES * weight) as u16;
+            self.low[slot] = low;
+            self.cycles[slot] = ((low.count_ones() + SHARED_LOAD) * UNIT_CYCLES * weight) as u16;
             self.group[slot] = group;
             self.len += 1;
         }
@@ -148,85 +148,69 @@ fn light(high: u32, low: u32) {
     PORT_B.direction().set((high | low) & ALL_B);
 }
 
-/// LEDs of a group that are lit together.
-#[derive(Clone, Copy, Default)]
-struct Lit {
-    low: u32,
-    count: u32,
-}
+/// How bright the LEDs of a group are, in bytes: the pin with bit `n` has byte `n / 8` of word
+/// `n % 8`. So one bit of all bytes makes a word of pins with only 8 steps.
+type Amounts = [u32; 8];
 
-impl Lit {
-    #[inline(always)]
-    fn add(&mut self, pin: u32) {
-        self.low |= pin;
-        self.count = self.count.wrapping_add(1);
-    }
+/// The pins for which `lit` sets the lowest bit of their byte.
+#[inline(always)]
+fn pins(amounts: &Amounts, lit: impl Fn(u32) -> u32) -> u32 {
+    amounts.iter().rev().fold(0, |pins, &four| pins << 1 | lit(four) & 0x0101_0101)
 }
 
 /// One slot for each level. An LED is also lit in the slots of all lower levels.
-fn add_levels(frame: &mut Frame, group: u8, amounts: &[u8; PINS], mut levels: u128) {
+fn add_levels(frame: &mut Frame, group: u8, amounts: &Amounts, levels: [u32; 4]) {
     let mut below = 0;
-    while levels != 0 {
-        let level = levels.trailing_zeros();
-        levels &= levels - 1;
-        let mut lit = Lit::default();
-        for (&amount, &pin) in amounts.iter().zip(&LED_PINS) {
-            if u32::from(amount >> 1) >= level {
-                lit.add(pin);
-            }
+    for (start, mut levels) in (0..).step_by(32).zip(levels) {
+        while levels != 0 {
+            let level = start + levels.trailing_zeros();
+            levels &= levels - 1;
+            // From `level` on, the sum reaches bit 7 of the byte.
+            let rest = (0x80 - level) * 0x0101_0101;
+            let low = pins(amounts, |four| ((four >> 1 & 0x7F7F_7F7F) + rest) >> 7);
+            frame.add(group, low, level - below);
+            below = level;
         }
-        frame.add(group, lit, level - below);
-        below = level;
     }
 }
 
 /// One slot for each bit from bit 1.
-fn add_bits(frame: &mut Frame, group: u8, amounts: &[u8; PINS]) {
-    for bit in 0..BITS as u32 {
-        let mut lit = Lit::default();
-        for (&amount, &pin) in amounts.iter().zip(&LED_PINS) {
-            if amount >> (bit + 1) & 1 != 0 {
-                lit.add(pin);
-            }
-        }
-        if lit.count > 0 {
-            frame.add(group, lit, 1 << bit);
-        }
+fn add_bits(frame: &mut Frame, group: u8, amounts: &Amounts, used_bits: u32) {
+    for bit in (1..=BITS as u32).filter(|bit| used_bits >> bit & 1 != 0) {
+        frame.add(group, pins(amounts, |four| four >> bit), 1 << (bit - 1));
     }
 }
 
 /// From the top, the LEDs of a group alternate between its two columns.
 fn add_group(frame: &mut Frame, group: usize, columns: &[[u8; HEIGHT]; 2], scale: u32) {
-    let mut amounts = [0; PINS];
-    let mut lowest = Lit::default();
-    let mut levels = 0_u128;
+    let mut amounts = [0; _];
+    let mut levels = [0_u32; 4];
     let mut used_bits = 0;
-    for led in 0..PINS - 1 {
-        // The board swaps the top LEDs of the first two columns.
-        let side = (led ^ usize::from(group == 0 && led < 2)) % 2;
-        let level = u32::from(columns[side][led / 2]);
-        let pin = if led < group { led } else { led + 1 };
-        // Squared, as the eye sees about the square root of the light. sim/src/lib.rs calculates
-        // the same.
-        let amount = level.wrapping_mul(level).wrapping_mul(scale).wrapping_add(0x80_0000) >> 24;
-        if amount == 0 {
-            continue;
+    for (side, column) in columns.iter().enumerate() {
+        for (y, &level) in column.iter().enumerate() {
+            let level = u32::from(level);
+            // Squared, as the eye sees about the square root of the light. sim/src/lib.rs
+            // calculates the same.
+            let amount = level.wrapping_mul(level).wrapping_mul(scale).wrapping_add(0x80_0000) >> 24;
+            if amount == 0 {
+                continue;
+            }
+            // The board swaps the top LEDs of the first two columns.
+            let led = (2 * y + side) ^ usize::from(group == 0 && y == 0);
+            let pin = LED_PINS[if led < group { led } else { led + 1 }];
+            amounts[usize::from(pin % 8)] |= amount << (pin & !7);
+            levels[amount as usize / 64] |= 1 << (amount / 2 % 32);
+            used_bits |= amount;
         }
-        amounts[pin] = amount as u8;
-        if amount & 1 != 0 {
-            lowest.add(LED_PINS[pin]);
-        }
-        levels |= 1 << (amount >> 1);
-        used_bits |= amount >> 1;
     }
-    if lowest.count > 0 {
-        frame.add(group as u8 | ALTERNATES, lowest, 1);
+    if used_bits & 1 != 0 {
+        frame.add(group as u8 | ALTERNATES, pins(&amounts, |four| four), 1);
     }
-    levels &= !1;
-    if levels.count_ones() <= used_bits.count_ones() {
+    levels[0] &= !1;
+    if levels.iter().map(|levels| levels.count_ones()).sum::<u32>() <= (used_bits >> 1).count_ones() {
         add_levels(frame, group as u8, &amounts, levels);
     } else {
-        add_bits(frame, group as u8, &amounts);
+        add_bits(frame, group as u8, &amounts, used_bits);
     }
 }
 
@@ -322,7 +306,7 @@ impl Player {
             }
         }
         let slot = self.slot % MAX_SLOTS;
-        self.high = LED_PINS[usize::from(frame.group[slot] & !ALTERNATES) % PINS];
+        self.high = 1 << LED_PINS[usize::from(frame.group[slot] & !ALTERNATES) % PINS];
         self.low = frame.low[slot];
         self.cycles = frame.cycles[slot].into();
         // Centred on zero, to keep the brightness.
