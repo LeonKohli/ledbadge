@@ -36,6 +36,32 @@ restore.
 After that, the web app installs updates. If one is interrupted and the badge
 stays dark, repeat these steps.
 
+### Troubleshooting
+
+When flashing fails it is almost always the USB ISP handshake, not the firmware.
+
+`wchisp` reports `No WCH ISP USB device found` although the badge is in ISP mode.
+In ISP the CH582 enumerates but selects no USB configuration, and `wchisp` opens
+it expecting one to be set. Select it once, then flash. The configuration stays
+set until the badge is reset or unplugged:
+
+```sh
+# needs pyusb and libusb (macOS: brew install libusb)
+python3 -c "import usb.core; d = usb.core.find(idVendor=0x4348, idProduct=0x55e0) or usb.core.find(idVendor=0x1a86, idProduct=0x55e0); d.set_configuration()"
+wchisp flash ledbadge-<version>.bin
+```
+
+The first command times out, or the badge stops responding part way through a
+flash. A crashed ISP session leaves the bootloader's command engine hung while
+USB still enumerates, so the next run times out on its first command. Unplug the
+badge to remove power - a reset alone may not clear it - then hold the side
+button while you connect it again and retry.
+
+The side button does not enter ISP at all. On some boards the bootloader can be
+forced by briefly shorting capacitor **C3** while power is applied. This is a
+hardware workaround and a slip can damage the board, so use it only as a last
+resort. *(Reported to work; confirm the capacitor for your board before trying.)*
+
 ## Usage
 
 | Button | Press | Hold |
