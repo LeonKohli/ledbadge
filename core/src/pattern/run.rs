@@ -134,6 +134,7 @@ impl<'a> Machine<'a> {
             Op::Sub => each.set(i32::wrapping_sub),
             Op::Mul => each.set(math::mul),
             Op::Div => each.set(math::div),
+            Op::DivBy => each.set(|a, reciprocal| math::div_by(a, reciprocal.cast_unsigned())),
             Op::Rem => each.set(|a, b| a.checked_rem(b).unwrap_or(0)),
             Op::Shl => each.set_bits(|a, b| a.wrapping_shl(b as u32)),
             Op::Shr => each.set_bits(|a, b| a.wrapping_shr(b as u32)),

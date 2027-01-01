@@ -44,6 +44,17 @@ pub fn div(a: i32, b: i32) -> i32 {
     if (a < 0) == (b < 0) { quotient as i32 } else { (quotient as i32).wrapping_neg() }
 }
 
+/// For `div_by`. `b` has to be greater than 1.
+pub const fn reciprocal(b: i32) -> u32 {
+    (1_u64 << 48).div_ceil(b as u64) as u32
+}
+
+/// `div` without a division. At most, the last bit is too high, but never for a whole result.
+pub fn div_by(a: i32, reciprocal: u32) -> i32 {
+    let quotient = ((u64::from(a.unsigned_abs()) * u64::from(reciprocal)) >> 32) as i32;
+    if a < 0 { -quotient } else { quotient }
+}
+
 /// Half a turn of the sine, as the other half only differs in the sign.
 const STEPS: usize = 128;
 

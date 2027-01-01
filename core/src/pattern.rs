@@ -23,7 +23,7 @@ mod run;
 
 use crate::apps::Press;
 use crate::canvas::HEIGHT;
-use crate::math::whole;
+use crate::math::{self, ONE, whole};
 use crate::time::Time;
 use run::{COLUMNS, CONSTANTS, FRAME, I, NUMBERS, ROWS, ROWS_END, X, Y};
 
@@ -54,6 +54,8 @@ enum Op {
     Sub,
     Mul,
     Div,
+    /// By a constant, of which `b` is the reciprocal.
+    DivBy,
     Rem,
     Shl,
     Shr,
@@ -230,6 +232,7 @@ impl Pattern {
             out: self,
         };
         parser.formula()?;
+        parser.replace_divisions();
         self.result = parser.stack[0];
         // It grew downwards.
         self.ops[MAX_OPS - self.frame_len..].reverse();
@@ -415,6 +418,21 @@ impl Parser<'_> {
         Ok(Some(to))
     }
 
+    /// Divides by constants with their reciprocals, as long as there is room for those.
+    fn replace_divisions(&mut self) {
+        for index in 0..MAX_OPS {
+            let Instruction { op: Op::Div, b, .. } = self.out.ops[index] else { continue };
+            if let Some(constant) = usize::from(b).checked_sub(CONSTANTS)
+                && let Some(&divisor) = self.out.constants.get(constant)
+                && divisor > ONE
+                && let Ok(constant) = self.constant(math::reciprocal(divisor).cast_signed())
+            {
+                let instruction = &mut self.out.ops[index];
+                (instruction.op, instruction.b) = (Op::DivBy, (CONSTANTS + constant) as u8);
+            }
+        }
+    }
+
     /// Emits a jump that depends on a value `below` the top of the stack, and returns its
     /// index for `patch_jump`.
     fn emit_jump(&mut self, op: Op, below: usize) -> Result<usize, Error> {
@@ -553,7 +571,6 @@ mod tests {
     use super::run::{Machine, Sources, no_values};
     use super::*;
     use crate::canvas::{FULL, WIDTH};
-    use crate::math::ONE;
 
     fn value(source: &str) -> f64 {
         let vars = [2, 0, 0, 0, 6, 7, 8, 9, 10, 11].map(|v| v << 16);
@@ -585,6 +602,7 @@ mod tests {
             ("floor(-1.5)", -2.0),
             ("hypot(x,y)", 5.0),
             ("1/0", 0.0),
+            ("floor(x/3)+floor(-x/3)", 0.0),
             ("last(x,y)+last(x-9,y)", 1.0),
             ("near(x,y)", 1.0),
             ("name(x+.6,y-.4)", 1.0),
