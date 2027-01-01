@@ -34,8 +34,9 @@ export interface Crop {
 }
 
 export async function openClip(file: File): Promise<Clip> {
+  const video = file.type.startsWith("video/") ? await loadVideoReader() : null;
   try {
-    if (file.type.startsWith("video/")) return await openVideo(file);
+    if (video) return await openVideo(video.readVideo(file, MAX_SIDE, VIDEO.frameMillis, MAX_MILLIS));
     // Firefox throws on an empty type, which a dropped file can have.
     if (file.type && "ImageDecoder" in window && (await ImageDecoder.isTypeSupported(file.type))) {
       return await openAnimation(file);
@@ -45,6 +46,15 @@ export async function openClip(file: File): Promise<Clip> {
     return { ...converter.size, frames: [converter.toGrey(bitmap)], pace: ANIMATION };
   } catch {
     throw new Error("The browser cannot open this file. Try a picture, GIF or MP4");
+  }
+}
+
+/** It is large, so only those who open a video load it. */
+async function loadVideoReader(): Promise<typeof import("./video.ts")> {
+  try {
+    return await import("./video.ts");
+  } catch {
+    throw new Error("A part of the app did not load. Check your connection, reload the page and try again");
   }
 }
 
@@ -104,11 +114,10 @@ async function openAnimation(file: File): Promise<Clip> {
   return { ...converter.size, frames, pace: ANIMATION };
 }
 
-async function openVideo(file: File): Promise<Clip> {
-  const { readVideo } = await import("./video.ts");
+async function openVideo(pictures: AsyncIterable<HTMLCanvasElement | OffscreenCanvas>): Promise<Clip> {
   const frames: Uint8Array[] = [];
   let converter: ReturnType<typeof greyConverter> | null = null;
-  for await (const picture of readVideo(file, MAX_SIDE, VIDEO.frameMillis, MAX_MILLIS)) {
+  for await (const picture of pictures) {
     converter ??= greyConverter(picture.width, picture.height);
     frames.push(converter.toGrey(picture));
   }
