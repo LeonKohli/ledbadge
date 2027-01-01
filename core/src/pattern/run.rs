@@ -19,8 +19,11 @@ pub(super) const NUMBERS: usize = FRAME + 18;
 pub(super) const COLUMNS: usize = NUMBERS + MAX_STACK;
 pub(super) const Y: usize = COLUMNS + MAX_STACK * HEIGHT;
 pub(super) const I: usize = Y + HEIGHT;
+/// Columns that are only calculated once for each picture, because they do not depend on `x`.
+pub(super) const ROWS: usize = I + HEIGHT;
+pub(super) const ROWS_END: usize = ROWS + 3 * HEIGHT;
 /// Where numbers are repeated for an operator that calculates a whole column.
-const REPEATED: usize = I + HEIGHT;
+const REPEATED: usize = ROWS_END;
 const PLACES: usize = REPEATED + 2 * HEIGHT;
 
 /// What a formula can read besides its variables.
@@ -71,7 +74,7 @@ impl<'a> Machine<'a> {
     /// Returns the result of the formula for one column.
     pub fn column(&self, x: usize) -> &[Cell<i32>] {
         self.values[X].set(whole(x));
-        for (y, value) in self.values[I..REPEATED].iter().enumerate() {
+        for (y, value) in self.values[I..ROWS].iter().enumerate() {
             value.set(whole(y * WIDTH + x));
         }
         self.run(self.pattern.column_ops());

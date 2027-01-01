@@ -25,7 +25,7 @@ use crate::apps::Press;
 use crate::canvas::HEIGHT;
 use crate::math::whole;
 use crate::time::Time;
-use run::{COLUMNS, CONSTANTS, FRAME, I, NUMBERS, X, Y};
+use run::{COLUMNS, CONSTANTS, FRAME, I, NUMBERS, ROWS, ROWS_END, X, Y};
 
 /// The longest formula, including its title.
 pub const MAX_SOURCE_BYTES: usize = 160;
@@ -94,7 +94,7 @@ enum Op {
 }
 
 /// Calculates `to` from `a` and `b`, which are places in `run.rs`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Instruction {
     op: Op,
     to: u8,
@@ -225,6 +225,7 @@ impl Pattern {
             stack: [0; MAX_STACK],
             depth: 0,
             frame_numbers: FRAME,
+            rows: ROWS,
             nesting: 0,
             out: self,
         };
@@ -296,6 +297,8 @@ struct Parser<'a> {
     depth: usize,
     /// The next free place from `FRAME`.
     frame_numbers: usize,
+    /// The next free place from `ROWS`.
+    rows: usize,
     nesting: usize,
     out: &'a mut Pattern,
 }
@@ -350,6 +353,10 @@ impl Parser<'_> {
         self.depth -= arguments;
         let used = self.stack;
         let used = &used[self.depth..][..arguments];
+        if let Some(place) = self.row_operator(op, used)? {
+            self.out.len = jumps.unwrap_or(self.out.len);
+            return self.push(place.into());
+        }
         let is_frame = |&place: &u8| usize::from(place) < NUMBERS && usize::from(place) != X;
         let frame_place = used
             .iter()
@@ -378,6 +385,34 @@ impl Parser<'_> {
         };
         self.emit(Instruction { op, to: to as u8, a, b }, is_frame)?;
         self.push(to)
+    }
+
+    /// Emits an operator that gives every column the same rows, and returns their place. The same
+    /// operator is only emitted once.
+    fn row_operator(&mut self, op: Op, used: &[u8]) -> Result<Option<u8>, Error> {
+        let is_row = |place: u8| (Y..I).contains(&place.into()) || (ROWS..ROWS_END).contains(&place.into());
+        let is_shared = |place: u8| is_row(place) || usize::from(place) < NUMBERS && usize::from(place) != X;
+        let (&[a] | &[a, _]) = used else { return Ok(None) };
+        let b = *used.last().unwrap_or(&a);
+        if op == Op::Number || !(is_shared(a) && is_shared(b) && (is_row(a) || is_row(b))) {
+            return Ok(None);
+        }
+        // The other numbers can be replaced by later ones.
+        let stays = |place: u8| is_row(place) || usize::from(place) < FRAME;
+        let mut emitted = self.out.ops[MAX_OPS - self.out.frame_len..].iter();
+        if stays(a)
+            && stays(b)
+            && let Some(same) = emitted.find(|other| (other.op, other.a, other.b) == (op, a, b))
+        {
+            return Ok(Some(same.to));
+        }
+        if self.rows == ROWS_END {
+            return Ok(None);
+        }
+        let to = self.rows as u8;
+        self.rows += HEIGHT;
+        self.emit(Instruction { op, to, a, b }, true)?;
+        Ok(Some(to))
     }
 
     /// Emits a jump that depends on a value `below` the top of the stack, and returns its
