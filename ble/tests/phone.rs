@@ -65,8 +65,8 @@ struct Air {
     alarm: Option<u32>,
     channel: Option<Channel>,
     doing: Doing,
-    /// How many blocks were encrypted since the last packet arrived.
-    encryptions: Cell<u32>,
+    /// How long the badge has encrypted since `now`.
+    busy: Cell<u32>,
     /// The last reply had to be encrypted first, so it came late.
     was_late: bool,
     /// The phone ignores such replies.
@@ -75,7 +75,7 @@ struct Air {
 
 impl Radio for Air {
     fn now(&self) -> Time {
-        Time(self.now)
+        Time(self.now.wrapping_add(self.busy.get()))
     }
 
     fn set_alarm(&mut self, at: Time) {
@@ -94,7 +94,7 @@ impl Radio for Air {
 
     fn reply(&mut self, header: [u8; 2], payload: &[u8]) {
         assert_eq!(self.doing, Doing::Listening, "a reply without a packet before it");
-        self.was_late = self.encryptions.get() > 0;
+        self.was_late = self.busy.get() > 0;
         self.doing = Doing::Sending([&header, payload].concat());
     }
 
@@ -113,7 +113,7 @@ impl Radio for Air {
     }
 
     fn encrypt(&self, key: &Block, block: &Block) -> Block {
-        self.encryptions.set(self.encryptions.get() + 1);
+        self.busy.set(self.busy.get() + ENCRYPTION_TIME);
         let bytes = |words: &Block| words.map(u32::to_le_bytes).as_flattened().try_into().unwrap();
         let encrypted = aes(&bytes(key), bytes(block));
         std::array::from_fn(|i| u32::from_le_bytes(*encrypted[i * 4..].first_chunk().unwrap()))
@@ -140,7 +140,7 @@ impl Badge {
             alarm: None,
             channel: None,
             doing: Doing::Nothing,
-            encryptions: Cell::new(0),
+            busy: Cell::new(0),
             was_late: false,
             is_strict: false,
         };
@@ -182,11 +182,13 @@ impl Badge {
         {
             if alarm.wrapping_sub(self.air.now).cast_signed() > 0 {
                 self.air.now = alarm;
+                self.air.busy.set(0);
             }
             self.air.alarm = None;
             self.ble.alarm_fired(&mut self.air);
         }
         self.air.now = at;
+        self.air.busy.set(0);
     }
 
     /// The next packet that it sends by itself, within a second.
@@ -205,13 +207,11 @@ impl Badge {
     fn finish_sending(&mut self, len: usize) {
         self.wait_until(self.air.now.wrapping_add(airtime(len)));
         let at = self.air.now();
-        self.air.encryptions.set(0);
         self.ble.sent(&mut self.air, at);
         if self.air.doing == Doing::Nothing
             && let Some(alarm) = self.air.alarm
         {
-            let ends_at = self.air.now.wrapping_add(self.air.encryptions.get() * ENCRYPTION_TIME);
-            assert!(alarm.wrapping_sub(ends_at).cast_signed() > 0, "it encrypts when it should listen");
+            assert!(Time(alarm).is_after(self.air.now()), "it encrypts when it should listen");
         }
     }
 
@@ -221,7 +221,6 @@ impl Badge {
         self.wait_until(self.air.now.wrapping_add(airtime(pdu.len() - 2)));
         assert_eq!(self.air.doing, Doing::Listening, "it gave up in the middle of a packet");
         let at = self.air.now();
-        self.air.encryptions.set(0);
         self.ble.received(&mut self.air, at, is_intact.then_some(pdu), -50);
         let Doing::Sending(reply) = self.air.doing.clone() else { return None };
         self.wait_until(self.air.now.wrapping_add(T_IFS));

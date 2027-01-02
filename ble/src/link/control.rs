@@ -141,17 +141,21 @@ impl Connection {
         if !self.advance() || !self.wait_for_event(radio) {
             return false;
         }
-        // Macs and iPhones ignore a reply that comes a little late. Without this, the same happens in
-        // every event until the connection is lost. But listening in time is more important.
-        let latest = self.listen_at().minus(PREPARATION);
-        if let Some(cipher) = self.cipher.as_mut().filter(|cipher| cipher.is_sending) {
-            for (fragment, ahead) in l2cap.upcoming(self.max_payload).into_iter().zip(0..) {
-                if let Some((llid, payload)) = fragment.filter(|_| latest.is_after(radio.now())) {
-                    cipher.prepare(radio, ahead, llid as u8, payload);
-                }
-            }
-        }
+        self.encrypt_ahead(radio, l2cap);
         true
+    }
+
+    /// Macs and iPhones ignore a reply that comes a little late. If it were encrypted only when it
+    /// is sent, they would ignore every repetition too, until the connection is lost.
+    fn encrypt_ahead(&mut self, radio: &impl Radio, l2cap: &L2cap) {
+        let latest = self.listen_at().minus(PREPARATION);
+        let Some(cipher) = self.cipher.as_mut().filter(|cipher| cipher.is_sending) else { return };
+        for ((llid, payload), ahead) in l2cap.upcoming(self.max_payload).into_iter().flatten().zip(0..) {
+            if !latest.is_after(radio.now()) {
+                return;
+            }
+            cipher.prepare(radio, ahead, llid as u8, payload);
+        }
     }
 
     /// Sets the alarm for the next event that can still be reached. Returns

@@ -66,6 +66,19 @@ impl Message {
     pub fn room(&self) -> usize {
         usize::from(self.max_len - self.len)
     }
+
+    /// Up to `max_len` bytes from `start` on, and how the link layer labels them.
+    fn fragment(&self, start: usize, max_len: usize) -> (Llid, &[u8]) {
+        let rest = self.bytes.get(start..usize::from(self.len)).unwrap_or(&[]);
+        let payload = &rest[..rest.len().min(max_len)];
+        let llid = match self {
+            _ if payload.is_empty() => Llid::Continuation,
+            Self { is_ll_control: true, .. } => Llid::Control,
+            _ if start == 0 => Llid::Start,
+            _ => Llid::Continuation,
+        };
+        (llid, payload)
+    }
 }
 
 /// The payload of a link-layer packet.
@@ -144,49 +157,33 @@ impl L2cap {
     /// and is empty if there is nothing to send.
     pub fn next_fragment(&mut self, max_len: usize) -> Fragment<'_> {
         let are_others_waiting = self.outgoing.len() > 1;
-        let Some(message) = self.outgoing.front().filter(|_| !self.is_paused) else {
+        let Some(message) = self.outgoing.get(0).filter(|_| !self.is_paused) else {
             self.in_flight = Some(0);
             return Fragment { llid: Llid::Continuation, payload: &[], is_more_waiting: false };
         };
-        let rest = usize::from(message.acknowledged)..usize::from(message.len);
-        let rest = message.bytes.get(rest).unwrap_or(&[]);
-        let len = usize::from(*self.in_flight.get_or_insert(rest.len().min(max_len) as u8));
-        let llid = match message {
-            // The packet in flight was sent before this message was queued.
-            _ if len == 0 => Llid::Continuation,
-            Message { is_ll_control: true, .. } => Llid::Control,
-            Message { acknowledged: 0, .. } => Llid::Start,
-            _ => Llid::Continuation,
-        };
-        Fragment { llid, payload: &rest[..len], is_more_waiting: len < rest.len() || are_others_waiting }
+        let start = usize::from(message.acknowledged);
+        // Empty if the packet in flight was sent before this message was queued.
+        let (llid, payload) = message.fragment(start, self.in_flight.map_or(max_len, usize::from));
+        self.in_flight = Some(payload.len() as u8);
+        let is_unfinished = start + payload.len() < usize::from(message.len);
+        Fragment { llid, payload, is_more_waiting: is_unfinished || are_others_waiting }
     }
 
-    /// The fragments that probably come next: the one that `next_fragment` returns, and the one
-    /// after it if the phone has to acknowledge the first before.
+    /// The fragments that are sent next. The second one is known only if the first is in flight,
+    /// because its length is fixed then.
     pub fn upcoming(&self, max_len: usize) -> [Option<(Llid, &[u8])>; 2] {
-        if self.is_paused {
-            return [None, None];
-        }
-        let fragment = |position: usize, start: usize, len: usize| {
-            let message = self.outgoing.get(position)?;
-            let rest = message.bytes.get(start..usize::from(message.len))?;
-            let payload = &rest[..rest.len().min(len)];
-            let llid = match message {
-                Message { is_ll_control: true, .. } => Llid::Control,
-                _ if start == 0 => Llid::Start,
-                _ => Llid::Continuation,
-            };
-            (!payload.is_empty()).then_some((llid, payload))
+        let Some(first) = self.outgoing.get(0).filter(|_| !self.is_paused) else { return [None, None] };
+        let start = usize::from(first.acknowledged);
+        let Some(len) = self.in_flight.filter(|&len| len > 0).map(usize::from) else {
+            return [Some(first.fragment(start, max_len)), None];
         };
-        let start = self.outgoing.get(0).map_or(0, |message| message.acknowledged.into());
-        match self.in_flight {
-            None | Some(0) => [fragment(0, start, max_len), None],
-            Some(len) => {
-                let len = usize::from(len);
-                let after = fragment(0, start + len, max_len).or_else(|| fragment(1, 0, max_len));
-                [fragment(0, start, len), after]
-            }
-        }
+        let end = start + len;
+        let second = if end < usize::from(first.len) {
+            Some(first.fragment(end, max_len))
+        } else {
+            self.outgoing.get(1).map(|message| message.fragment(0, max_len))
+        };
+        [Some(first.fragment(start, len)), second]
     }
 
     /// The phone has received the last fragment. Returns true unless that was
