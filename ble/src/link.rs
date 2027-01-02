@@ -20,7 +20,7 @@ const DEFAULT_MAX_PAYLOAD: usize = 27;
 /// The first header byte of a data packet, Core Vol 6 Part B 2.4: the LLID, the
 /// sequence number (SN), the next expected sequence number (NESN) and whether
 /// the sender has more data (MD).
-pub const LLID_MASK: u8 = 0b11;
+const LLID_MASK: u8 = 0b11;
 const NESN_SHIFT: u8 = 2;
 const SN_SHIFT: u8 = 3;
 const MD: u8 = 1 << 4;
@@ -246,10 +246,9 @@ impl Connection {
             | self.transmit_seq_num << SN_SHIFT
             | if fragment.is_more_waiting { MD } else { 0 };
         self.phase = Phase::Replying { is_more_expected: has_phone_more || fragment.is_more_waiting };
-        let mut sealed = [0; MAX_SEALED];
-        let payload = match &self.cipher {
+        let payload = match &mut self.cipher {
             Some(cipher) if cipher.is_sending && !fragment.payload.is_empty() => {
-                cipher.seal(radio, header, fragment.payload, &mut sealed)
+                cipher.seal(radio, header, fragment.payload)
             }
             _ => fragment.payload,
         };

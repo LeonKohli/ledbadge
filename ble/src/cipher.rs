@@ -2,30 +2,12 @@
 
 use crate::crypto::{Key, reversed, to_words};
 use crate::l2cap::MAX_PAYLOAD;
-use crate::link::LLID_MASK;
 use crate::radio::{Block, Radio};
 
 /// The Message Integrity Check at the end of an encrypted payload.
 pub const MIC_LEN: usize = 4;
 /// The largest payload in the air.
 pub const MAX_SEALED: usize = MAX_PAYLOAD + MIC_LEN;
-
-/// A packet that was encrypted before its time. Messages are sent in the order in which they
-/// were queued, so number, kind and length tell which one it is.
-struct Prepared {
-    number: u64,
-    llid: u8,
-    len: u8,
-    sealed: [u8; MAX_SEALED],
-}
-
-impl Prepared {
-    const NONE: Self = Self { number: u64::MAX, llid: 0, len: 0, sealed: [0; MAX_SEALED] };
-
-    fn is_for(&self, number: u64, header: u8, payload: &[u8]) -> bool {
-        self.number == number && self.llid == header & LLID_MASK && usize::from(self.len) == payload.len()
-    }
-}
 
 /// Keys and packet counters of an encrypted connection.
 pub struct Cipher {
@@ -36,8 +18,9 @@ pub struct Cipher {
     received: u64,
     /// The phone starts to encrypt first.
     pub is_sending: bool,
-    /// For packets with even and with odd numbers.
-    prepared: [Prepared; 2],
+    /// The packet that is sent now, once it is encrypted.
+    sealed: [u8; MAX_SEALED],
+    is_sealed: bool,
 }
 
 impl Cipher {
@@ -59,58 +42,31 @@ impl Cipher {
             sent: 0,
             received: 0,
             is_sending: false,
-            prepared: [Prepared::NONE; 2],
+            sealed: [0; MAX_SEALED],
+            is_sealed: false,
         }
     }
 
-    /// Encrypts a packet before it is needed, as `seal` has little time. `ahead` is how many
-    /// others are sent before it.
-    pub fn prepare(&mut self, radio: &impl Radio, ahead: u8, llid: u8, payload: &[u8]) {
-        let number = self.sent + u64::from(ahead);
-        let slot = (number % 2) as usize;
-        if self.prepared[slot].is_for(number, llid, payload) {
-            return;
-        }
-        let mut sealed = [0; MAX_SEALED];
-        self.encrypt(radio, number, llid, payload, &mut sealed);
-        self.prepared[slot] = Prepared { number, llid, len: payload.len() as u8, sealed };
-    }
-
-    /// Encrypts a payload that is not empty. A packet that is sent again has to
-    /// be the same as before, so only `acknowledged` moves on to the next number.
-    pub fn seal<'a>(
-        &'a self,
-        radio: &impl Radio,
-        header: u8,
-        payload: &[u8],
-        sealed: &'a mut [u8; MAX_SEALED],
-    ) -> &'a [u8] {
-        let prepared = &self.prepared[(self.sent % 2) as usize];
-        if prepared.is_for(self.sent, header, payload) {
-            return &prepared.sealed[..payload.len() + MIC_LEN];
-        }
-        self.encrypt(radio, self.sent, header, payload, sealed);
-        &sealed[..payload.len() + MIC_LEN]
-    }
-
-    fn encrypt(
-        &self,
-        radio: &impl Radio,
-        number: u64,
-        header: u8,
-        payload: &[u8],
-        sealed: &mut [u8; MAX_SEALED],
-    ) {
-        let packet = Packet { cipher: self, radio, number, is_from_phone: false };
+    /// Encrypts a payload that is not empty. Until it is acknowledged, this returns the same
+    /// packet again: if it took too long the first time, it is ready when the phone asks again.
+    /// Macs and iPhones ignore a reply that comes a little late.
+    pub fn seal(&mut self, radio: &impl Radio, header: u8, payload: &[u8]) -> &[u8] {
         let len = payload.len();
-        sealed[..len].copy_from_slice(payload);
-        let mic = packet.mic(header, payload);
-        packet.apply_key_stream(&mut sealed[..len]);
-        sealed[len..len + MIC_LEN].copy_from_slice(&mic);
+        if !self.is_sealed {
+            let packet = Packet { cipher: self, radio, number: self.sent, is_from_phone: false };
+            let mut sealed = [0; MAX_SEALED];
+            sealed[..len].copy_from_slice(payload);
+            packet.apply_key_stream(&mut sealed[..len]);
+            sealed[len..len + MIC_LEN].copy_from_slice(&packet.mic(header, payload));
+            self.sealed = sealed;
+            self.is_sealed = true;
+        }
+        &self.sealed[..len + MIC_LEN]
     }
 
     pub fn acknowledged(&mut self) {
         self.sent += 1;
+        self.is_sealed = false;
     }
 
     /// Decrypts a payload that is not empty. Returns `None` if it is not from the
